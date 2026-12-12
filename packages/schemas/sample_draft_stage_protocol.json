@@ -1,0 +1,55 @@
+{
+  "protocol_id": "pcm-stage-protocol-template",
+  "version": "v0.1-draft",
+  "staging_system": "hoehn_and_yahr",
+  "clinical_review_status": "draft_pending_clinical_review",
+  "approved_by_clinician": null,
+  "approved_at_utc": null,
+  "safety_notice": "DRAFT TEMPLATE ONLY — NOT CLINICALLY APPROVED. For technical schema validation during development. Must be reviewed and signed off by a qualified clinician before clinical activation. Contains no diagnostic criteria or clinical thresholds.",
+  "stage_rules": [
+    {
+      "stage_code": "HY_1",
+      "stage_label": "Stage 1 (Placeholder — pending clinician customization)",
+      "caregiver_assistance_level": "optional",
+      "allowed_modules": [
+        {
+          "module_id": "daily_checkin",
+          "frequency_per_week": 3,
+          "require_medication_state_tag": true,
+          "seated_only": true
+        },
+        {
+          "module_id": "finger_tapping",
+          "frequency_per_week": 2,
+          "require_medication_state_tag": true,
+          "seated_only": true
+        }
+      ],
+      "safety_exclusions": [
+        "No unsupervised mobility or standing balance tasks until explicitly cleared by clinician."
+      ]
+    },
+    {
+      "stage_code": "HY_3",
+      "stage_label": "Stage 3 (Placeholder — pending clinician customization)",
+      "caregiver_assistance_level": "recommended",
+      "allowed_modules": [
+        {
+          "module_id": "daily_checkin",
+          "frequency_per_week": 3,
+          "require_medication_state_tag": true,
+          "seated_only": true
+        },
+        {
+          "module_id": "finger_tapping",
+          "frequency_per_week": 1,
+          "require_medication_state_tag": true,
+          "seated_only": true
+        }
+      ],
+      "safety_exclusions": [
+        "Seated tasks only; standing/walking assessments excluded due to postural instability risk."
+      ]
+    }
+  ]
+}

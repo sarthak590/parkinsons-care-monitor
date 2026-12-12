@@ -1,0 +1,118 @@
+{% extends "base.html" %}
+
+{% block title %}Doctor Portal — Parkinson's Care &amp; Monitoring{% endblock %}
+
+{% block content %}
+<header class="hero">
+  <span class="badge">Doctor Portal</span>
+  <h1>Dr. Dashboard &mdash; {{ current_user.display_name }}</h1>
+  <p class="lead">
+    Manage your assigned patients, record Parkinson's disease stages, and link caregivers.
+    You can only view patients explicitly assigned to your care team.
+  </p>
+</header>
+
+{% if error_message %}
+  <div class="error-box" role="alert">{{ error_message }}</div>
+{% endif %}
+{% if success_message %}
+  <div class="success-box" role="status">{{ success_message }}</div>
+{% endif %}
+
+<section class="portal-split">
+  <div class="card">
+    <h2>Your Assigned Patients ({{ patients | length }})</h2>
+    {% if patients %}
+      <table class="simple-table">
+        <thead>
+          <tr>
+            <th>Patient Name (from PII DB)</th>
+            <th>Latest Stage</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for item in patients %}
+          <tr>
+            <td>
+              <strong>{{ item.full_name }}</strong><br />
+              <span class="subtle">Ref: <code>{{ item.patient_ref_id[:8] }}...</code></span>
+            </td>
+            <td>
+              {% if item.latest_stage %}
+                <span class="role-pill">{{ item.latest_stage.stage_value }}</span>
+              {% else %}
+                <span class="subtle">Not recorded yet</span>
+              {% endif %}
+            </td>
+            <td>
+              <a class="btn btn-secondary btn-sm" href="/doctor/patients/{{ item.patient_ref_id }}">
+                Open Record
+              </a>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% else %}
+      <p>No patients assigned to you yet. Create your first patient account on the right.</p>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <h2>Create New Patient Account</h2>
+    <p class="lead-small">
+      Personal contact info is saved strictly to <code>patient_pii.db</code>; clinical
+      history and stage go to <code>clinical.db</code>.
+    </p>
+    <form method="post" action="/doctor/patients/new" class="stack-form">
+      <label class="field">
+        <span>Patient Full Name *</span>
+        <input type="text" name="full_name" required placeholder="e.g., Jordan Lee" />
+      </label>
+
+      <label class="field">
+        <span>Login Username *</span>
+        <input type="text" name="username" required placeholder="e.g., patient.jordan" />
+      </label>
+
+      <label class="field">
+        <span>Temporary Password (8+ chars) *</span>
+        <input type="password" name="password" minlength="8" required placeholder="At least 8 characters" />
+      </label>
+
+      <label class="field">
+        <span>Date of Birth (PII DB)</span>
+        <input type="text" name="date_of_birth" placeholder="YYYY-MM-DD" />
+      </label>
+
+      <label class="field">
+        <span>Email (PII DB)</span>
+        <input type="email" name="email" placeholder="patient@example.invalid" />
+      </label>
+
+      <label class="field">
+        <span>Phone (PII DB)</span>
+        <input type="text" name="phone" placeholder="555-0199" />
+      </label>
+
+      <label class="field">
+        <span>Medical History Summary (Clinical DB)</span>
+        <textarea name="medical_history_summary" rows="3" placeholder="Brief relevant medical history..."></textarea>
+      </label>
+
+      <label class="field">
+        <span>Initial Disease Stage (Hoehn &amp; Yahr)</span>
+        <select name="initial_stage">
+          <option value="">-- Record later --</option>
+          {% for stage in stages %}
+            <option value="{{ stage }}">{{ stage }}</option>
+          {% endfor %}
+        </select>
+      </label>
+
+      <button type="submit" class="btn btn-primary btn-block">Create Patient Account</button>
+    </form>
+  </div>
+</section>
+{% endblock %}

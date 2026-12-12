@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+
+{% block title %}Sign In — Parkinson's Care &amp; Monitoring{% endblock %}
+
+{% block content %}
+<section class="auth-wrapper">
+  <div class="card">
+    <h1>Sign In</h1>
+    <p class="lead-small">
+      Sign in with your Doctor, Patient, or Caregiver account.
+    </p>
+
+    {% if error_message %}
+      <div class="error-box" role="alert">{{ error_message }}</div>
+    {% endif %}
+
+    <form method="post" action="/login" class="stack-form">
+      <label class="field">
+        <span>Username</span>
+        <input
+          type="text"
+          name="username"
+          autocomplete="username"
+          required
+          placeholder="e.g., dr.sharma"
+        />
+      </label>
+
+      <label class="field">
+        <span>Password</span>
+        <input
+          type="password"
+          name="password"
+          autocomplete="current-password"
+          required
+          placeholder="Enter password"
+        />
+      </label>
+
+      <button type="submit" class="btn btn-primary btn-block">Sign In</button>
+    </form>
+  </div>
+
+  {% if show_demo_accounts %}
+  <aside class="card demo-box">
+    <h2>Local Synthetic Demo Accounts</h2>
+    <p class="lead-small">
+      Development-only synthetic accounts (not real patients):
+    </p>
+    <table class="simple-table">
+      <thead>
+        <tr>
+          <th>Role</th>
+          <th>Username</th>
+          <th>Password</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for uname, pwd, _label, role in demo_accounts %}
+        <tr>
+          <td><span class="role-pill">{{ role }}</span></td>
+          <td><code>{{ uname }}</code></td>
+          <td><code>{{ pwd }}</code></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </aside>
+  {% endif %}
+</section>
+{% endblock %}

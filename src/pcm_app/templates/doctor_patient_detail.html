@@ -1,0 +1,188 @@
+{% extends "base.html" %}
+
+{% block title %}Patient Record — Doctor Portal{% endblock %}
+
+{% block content %}
+<p><a class="nav-link" href="/doctor">&larr; Back to Doctor Dashboard</a></p>
+
+<header class="hero">
+  <span class="badge">Assigned Patient Record</span>
+  <h1>{{ pii.full_name if pii else "Pseudonymized Patient" }}</h1>
+  <p class="lead">
+    Pseudonymized Reference ID: <code>{{ profile.patient_ref_id }}</code>
+  </p>
+</header>
+
+{% if error_message %}
+  <div class="error-box" role="alert">{{ error_message }}</div>
+{% endif %}
+{% if success_message %}
+  <div class="success-box" role="status">{{ success_message }}</div>
+{% endif %}
+
+<section class="role-grid">
+  <article class="card">
+    <h2>Personal Details (<code>patient_pii.db</code>)</h2>
+    <p><strong>DOB:</strong> {{ pii.date_of_birth or "Not provided" }}</p>
+    <p><strong>Email:</strong> {{ pii.email or "Not provided" }}</p>
+    <p><strong>Phone:</strong> {{ pii.phone or "Not provided" }}</p>
+    <p><strong>Emergency Contact:</strong> {{ pii.emergency_contact or "Not provided" }}</p>
+  </article>
+
+  <article class="card">
+    <h2>Clinical Summary (<code>clinical.db</code>)</h2>
+    <p>{{ profile.medical_history_summary or "No summary recorded." }}</p>
+    <p class="meta">
+      Latest Recorded Stage:
+      {% if stage_history %}
+        {{ stage_history[0].stage_value }}
+      {% else %}
+        None recorded
+      {% endif %}
+    </p>
+  </article>
+</section>
+
+<section class="portal-split section-gap">
+  <div class="card">
+    <h2>Disease Stage History (Append-Only)</h2>
+    <p class="lead-small">
+      New stage updates are appended with timestamps—previous clinical entries are never overwritten.
+    </p>
+    {% if stage_history %}
+      <table class="simple-table">
+        <thead>
+          <tr>
+            <th>Date (UTC)</th>
+            <th>Stage</th>
+            <th>Clinician Notes</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for rec in stage_history %}
+          <tr>
+            <td>{{ rec.recorded_at.strftime("%Y-%m-%d %H:%M") }}</td>
+            <td><span class="role-pill">{{ rec.stage_value }}</span></td>
+            <td>{{ rec.clinical_notes or "—" }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% else %}
+      <p>No disease stage recorded yet.</p>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <h2>Record New Disease Stage</h2>
+    <form method="post" action="/doctor/patients/{{ profile.patient_ref_id }}/stage" class="stack-form">
+      <label class="field">
+        <span>Hoehn &amp; Yahr Stage *</span>
+        <select name="stage_value" required>
+          {% for stage in stages %}
+            <option value="{{ stage }}">{{ stage }}</option>
+          {% endfor %}
+        </select>
+      </label>
+
+      <label class="field">
+        <span>Clinical Rationale / Notes</span>
+        <textarea name="clinical_notes" rows="3" placeholder="Observations supporting this staging..."></textarea>
+      </label>
+
+      <button type="submit" class="btn btn-primary btn-block">Append Stage Record</button>
+    </form>
+  </div>
+</section>
+
+<section class="portal-split section-gap">
+  <div class="card">
+    <h2>Linked Caregivers &amp; Active Consents</h2>
+    {% if caregivers %}
+      <table class="simple-table">
+        <thead>
+          <tr>
+            <th>Caregiver</th>
+            <th>Active Patient Consents</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for cg in caregivers %}
+          <tr>
+            <td>
+              <strong>{{ cg.user.display_name }}</strong><br />
+              <code>{{ cg.user.username }}</code>
+            </td>
+            <td>
+              {% if cg.active_scopes %}
+                {% for scope in cg.active_scopes %}
+                  <span class="pill-granted">{{ scope }}</span>
+                {% endfor %}
+              {% else %}
+                <span class="pill-locked">No consents granted yet</span>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% else %}
+      <p>No caregivers linked yet.</p>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <h2>Link or Create Caregiver</h2>
+    <p class="lead-small">
+      Newly linked caregivers start with <strong>zero permissions</strong> until the patient
+      grants specific consents in their portal.
+    </p>
+    <form method="post" action="/doctor/patients/{{ profile.patient_ref_id }}/caregivers" class="stack-form">
+      <label class="field">
+        <span>Caregiver Username *</span>
+        <input type="text" name="caregiver_username" required placeholder="e.g., caregiver.sam" />
+      </label>
+
+      <label class="field">
+        <span>Display Name (if new caregiver)</span>
+        <input type="text" name="display_name" placeholder="e.g., Taylor Lee (Caregiver)" />
+      </label>
+
+      <label class="field">
+        <span>Temporary Password (if new caregiver, 8+ chars)</span>
+        <input type="password" name="password" placeholder="Leave blank if username already exists" />
+      </label>
+
+      <button type="submit" class="btn btn-secondary btn-block">Link Caregiver</button>
+    </form>
+  </div>
+</section>
+
+<section class="card section-gap">
+  <h2>Recent Patient Audit Trail</h2>
+  {% if audit_logs %}
+    <table class="simple-table">
+      <thead>
+        <tr>
+          <th>Time (UTC)</th>
+          <th>Role</th>
+          <th>Action</th>
+          <th>Detail</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for log in audit_logs %}
+        <tr>
+          <td>{{ log.created_at.strftime("%Y-%m-%d %H:%M:%S") }}</td>
+          <td><span class="role-pill">{{ log.actor_role }}</span></td>
+          <td><code>{{ log.action }}</code></td>
+          <td>{{ log.detail }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <p>No audit records yet.</p>
+  {% endif %}
+</section>
+{% endblock %}

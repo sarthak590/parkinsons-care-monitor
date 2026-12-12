@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{% block title %}Parkinson's Care &amp; Monitoring{% endblock %}</title>
+    <link rel="stylesheet" href="/static/styles.css" />
+  </head>
+  <body>
+    <nav class="navbar" aria-label="Primary Navigation">
+      <div class="nav-inner">
+        <a class="nav-brand" href="/">PD Care Monitor</a>
+        <div class="nav-actions">
+          {% if current_user %}
+            <a class="nav-link" href="/dashboard">Dashboard</a>
+            <span class="role-pill">{{ current_user.role }}</span>
+            <form method="post" action="/logout" class="inline-form">
+              <button type="submit" class="btn btn-secondary">Sign Out</button>
+            </form>
+          {% else %}
+            <a class="btn btn-primary" href="/login">Sign In</a>
+          {% endif %}
+        </div>
+      </div>
+    </nav>
+    <main class="container">
+      {% block content %}{% endblock %}
+    </main>
+  </body>
+</html>

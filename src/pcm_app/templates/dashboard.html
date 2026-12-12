@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+
+{% block title %}Dashboard — Parkinson's Care &amp; Monitoring{% endblock %}
+
+{% block content %}
+<header class="hero">
+  <span class="badge">Signed In &mdash; {{ current_user.role | upper }}</span>
+  <h1>Welcome, {{ current_user.display_name }}</h1>
+  <p class="lead">
+    Your session is authenticated using a server-side session token stored in
+    <code>clinical.db</code>, physically separated from <code>patient_pii.db</code>.
+  </p>
+</header>
+
+<section class="role-grid">
+  <article class="card">
+    <h2>Account Info</h2>
+    <p><strong>Username:</strong> <code>{{ current_user.username }}</code></p>
+    <p><strong>Role:</strong> <span class="role-pill">{{ current_user.role }}</span></p>
+  </article>
+
+  <article class="card">
+    <h2>Next Step (Part 1B)</h2>
+    <p>
+      In Part 1B we will connect your <strong>{{ current_user.role }}</strong> role
+      to dedicated screens for managing patients, recording disease stages, and
+      toggling caregiver consents.
+    </p>
+  </article>
+</section>
+
+<section class="card section-gap">
+  <h2>Your Recent Audit Activity</h2>
+  <p class="lead-small">
+    Every login, logout, and sensitive action is recorded in the append-only audit log.
+  </p>
+  {% if recent_logs %}
+    <table class="simple-table">
+      <thead>
+        <tr>
+          <th>Time (UTC)</th>
+          <th>Action</th>
+          <th>Resource</th>
+          <th>Detail</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for entry in recent_logs %}
+        <tr>
+          <td>{{ entry.created_at.strftime("%Y-%m-%d %H:%M:%S") }}</td>
+          <td><code>{{ entry.action }}</code></td>
+          <td><code>{{ entry.resource_type }}</code></td>
+          <td>{{ entry.detail }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <p>No audit entries recorded yet.</p>
+  {% endif %}
+</section>
+{% endblock %}

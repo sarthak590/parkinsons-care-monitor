@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+
+{% block title %}Caregiver Portal — Parkinson's Care &amp; Monitoring{% endblock %}
+
+{% block content %}
+<header class="hero">
+  <span class="badge">Caregiver Portal</span>
+  <h1>Welcome, {{ current_user.display_name }}</h1>
+  <p class="lead">
+    You can only view information that the patient and doctor have explicitly permitted.
+    If a consent is revoked, access updates immediately.
+  </p>
+</header>
+
+{% if linked_patients %}
+  {% for item in linked_patients %}
+  <section class="card section-gap">
+    <h2>{{ item.patient_label }}</h2>
+    <p class="lead-small">
+      Assigned Doctor: <strong>{{ item.doctor_name or "Not assigned" }}</strong>
+    </p>
+
+    <div class="role-grid">
+      <article class="sub-card">
+        <h3>Recorded Parkinson's Stage</h3>
+        {% if item.can_view_stage %}
+          {% if item.latest_stage %}
+            <p><span class="role-pill">{{ item.latest_stage.stage_value }}</span></p>
+            <p class="subtle">
+              Recorded {{ item.latest_stage.recorded_at.strftime("%Y-%m-%d") }}
+            </p>
+          {% else %}
+            <p class="subtle">No stage recorded by doctor yet.</p>
+          {% endif %}
+        {% else %}
+          <p class="pill-locked">Restricted — requires patient consent (<code>view_stage</code>)</p>
+        {% endif %}
+      </article>
+
+      <article class="sub-card">
+        <h3>Your Active Permissions</h3>
+        <ul class="perm-list">
+          {% for scope, label in scope_labels.items() %}
+            <li>
+              {% if scope in item.active_scopes %}
+                <span class="pill-granted">Permitted</span>
+              {% else %}
+                <span class="pill-locked">Locked</span>
+              {% endif %}
+              {{ label }}
+            </li>
+          {% endfor %}
+        </ul>
+      </article>
+    </div>
+  </section>
+  {% endfor %}
+{% else %}
+  <section class="card">
+    <h2>No Linked Patients</h2>
+    <p>You are not linked to any patients yet. Ask the patient's doctor to link your account.</p>
+  </section>
+{% endif %}
+{% endblock %}

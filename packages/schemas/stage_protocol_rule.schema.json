@@ -1,0 +1,112 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pcm.local/schemas/stage_protocol_rule.schema.json",
+  "title": "Clinician-Reviewed Stage Assessment Protocol",
+  "description": "Schema for versioned, clinician-reviewed rules mapping recorded Parkinson's disease stages to consumer-device assessment schedules. Rules with status != 'clinician_approved' MUST NOT be activated for real patient care.",
+  "type": "object",
+  "required": [
+    "protocol_id",
+    "version",
+    "staging_system",
+    "clinical_review_status",
+    "safety_notice",
+    "stage_rules"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "protocol_id": {
+      "type": "string",
+      "minLength": 3
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^v[0-9]+\\.[0-9]+(-[a-z0-9]+)?$"
+    },
+    "staging_system": {
+      "type": "string",
+      "enum": ["hoehn_and_yahr", "modified_hoehn_and_yahr", "custom_clinician_defined"]
+    },
+    "clinical_review_status": {
+      "type": "string",
+      "enum": ["draft_pending_clinical_review", "clinician_approved", "retired"]
+    },
+    "approved_by_clinician": {
+      "type": ["string", "null"]
+    },
+    "approved_at_utc": {
+      "type": ["string", "null"],
+      "format": "date-time"
+    },
+    "safety_notice": {
+      "type": "string",
+      "minLength": 10
+    },
+    "stage_rules": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "stage_code",
+          "stage_label",
+          "caregiver_assistance_level",
+          "allowed_modules",
+          "safety_exclusions"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "stage_code": {
+            "type": "string"
+          },
+          "stage_label": {
+            "type": "string"
+          },
+          "caregiver_assistance_level": {
+            "type": "string",
+            "enum": ["optional", "recommended", "required"]
+          },
+          "allowed_modules": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "module_id",
+                "frequency_per_week",
+                "require_medication_state_tag"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "module_id": {
+                  "type": "string",
+                  "enum": [
+                    "daily_checkin",
+                    "finger_tapping",
+                    "voice_phonation",
+                    "spiral_drawing"
+                  ]
+                },
+                "frequency_per_week": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 14
+                },
+                "require_medication_state_tag": {
+                  "type": "boolean"
+                },
+                "seated_only": {
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          "safety_exclusions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    }
+  }
+}

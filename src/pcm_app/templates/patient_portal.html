@@ -1,0 +1,120 @@
+{% extends "base.html" %}
+
+{% block title %}Patient Portal — Parkinson's Care &amp; Monitoring{% endblock %}
+
+{% block content %}
+<header class="hero">
+  <span class="badge">Patient Portal</span>
+  <h1>Hello, {{ pii.full_name if pii else current_user.display_name }}</h1>
+  <p class="lead">
+    View your permitted care information and control exactly what each linked caregiver
+    can see or help with. Changes take effect immediately.
+  </p>
+</header>
+
+<section class="role-grid">
+  <article class="card">
+    <h2>Your Care Profile</h2>
+    <p><strong>Assigned Doctor:</strong> {{ doctor_name or "Not assigned" }}</p>
+    <p><strong>Recorded Stage:</strong>
+      {% if latest_stage %}
+        <span class="role-pill">{{ latest_stage.stage_value }}</span>
+      {% else %}
+        <span class="subtle">Not recorded yet</span>
+      {% endif %}
+    </p>
+    <p><strong>Summary:</strong> {{ profile.medical_history_summary if profile else "—" }}</p>
+  </article>
+
+  <article class="card">
+    <h2>Upcoming Assessments</h2>
+    <p>
+      Stage-aware consumer-device assessments (Finger-Tapping and Daily Check-In) will
+      appear here in <strong>Milestone 2</strong>.
+    </p>
+  </article>
+</section>
+
+<section class="card section-gap">
+  <h2>Caregiver Consent Controls</h2>
+  <p class="lead-small">
+    Turn individual permissions on or off at any time. Every change is logged for your transparency.
+  </p>
+
+  {% if caregivers %}
+    {% for cg in caregivers %}
+      <div class="consent-group">
+        <h3>{{ cg.user.display_name }} (<code>{{ cg.user.username }}</code>)</h3>
+        <table class="simple-table">
+          <thead>
+            <tr>
+              <th>Permission</th>
+              <th>Status</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for scope, label in scope_labels.items() %}
+              {% set is_granted = scope in cg.active_scopes %}
+              <tr>
+                <td>
+                  <strong>{{ label }}</strong><br />
+                  <span class="subtle"><code>{{ scope }}</code></span>
+                </td>
+                <td>
+                  {% if is_granted %}
+                    <span class="pill-granted">Permitted</span>
+                  {% else %}
+                    <span class="pill-locked">Not Permitted</span>
+                  {% endif %}
+                </td>
+                <td>
+                  <form method="post" action="/patient/consents" class="inline-form">
+                    <input type="hidden" name="patient_ref_id" value="{{ profile.patient_ref_id }}" />
+                    <input type="hidden" name="caregiver_user_id" value="{{ cg.user.id }}" />
+                    <input type="hidden" name="scope" value="{{ scope }}" />
+                    <input type="hidden" name="enabled" value="{{ 'false' if is_granted else 'true' }}" />
+                    {% if is_granted %}
+                      <button type="submit" class="btn btn-danger btn-sm">Revoke</button>
+                    {% else %}
+                      <button type="submit" class="btn btn-primary btn-sm">Grant</button>
+                    {% endif %}
+                  </form>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% endfor %}
+  {% else %}
+    <p>No caregivers are currently linked to your account.</p>
+  {% endif %}
+</section>
+
+<section class="card section-gap">
+  <h2>Your Recent Privacy &amp; Access Log</h2>
+  {% if audit_logs %}
+    <table class="simple-table">
+      <thead>
+        <tr>
+          <th>Time (UTC)</th>
+          <th>Action</th>
+          <th>Detail</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for log in audit_logs %}
+        <tr>
+          <td>{{ log.created_at.strftime("%Y-%m-%d %H:%M:%S") }}</td>
+          <td><code>{{ log.action }}</code></td>
+          <td>{{ log.detail }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <p>No activity logged yet.</p>
+  {% endif %}
+</section>
+{% endblock %}

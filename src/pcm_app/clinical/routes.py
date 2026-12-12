@@ -1,0 +1,447 @@
+"""Role-specific HTML portal routes for Doctor, Patient, and Caregiver."""
+
+from pathlib import Path
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Form, Request, status
+from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.templating import Jinja2Templates
+from sqlalchemy import desc, select
+from sqlalchemy.orm import Session
+
+from pcm_app.clinical.service import (
+    HOEHN_AND_YAHR_STAGES,
+    create_patient_account,
+    get_latest_stage,
+    get_stage_history,
+    link_or_create_caregiver,
+    record_disease_stage,
+    set_caregiver_consent,
+)
+from pcm_app.core.models import (
+    AuditLog,
+    CareTeamLink,
+    ConsentScope,
+    PatientPII,
+    PatientProfile,
+    User,
+    UserRole,
+)
+from pcm_app.core.permissions import (
+    CONSENT_SCOPE_LABELS,
+    get_active_consents,
+    has_consent,
+    list_caregiver_patient_refs,
+    list_doctor_patient_refs,
+    require_doctor_for_patient,
+    require_role,
+)
+from pcm_app.core.security import get_user_by_session_token
+
+TEMPLATES_DIR = Path(__file__).resolve().parents[1] / "templates"
+templates = Jinja2Templates(directory=TEMPLATES_DIR)
+
+router = APIRouter(tags=["portals"])
+
+
+def get_clinical_db(request: Request) -> Session:
+    yield from request.app.state.db_manager.get_clinical_session()
+
+
+def get_pii_db(request: Request) -> Session:
+    yield from request.app.state.db_manager.get_pii_session()
+
+
+ClinicalDB = Annotated[Session, Depends(get_clinical_db)]
+PiiDB = Annotated[Session, Depends(get_pii_db)]
+
+
+def get_optional_user(
+    request: Request,
+    clinical_db: ClinicalDB,
+) -> User | None:
+    cookie_name = request.app.state.settings.session_cookie_name
+    raw_token = request.cookies.get(cookie_name)
+    return get_user_by_session_token(clinical_db, raw_token)
+
+
+OptionalUser = Annotated[User | None, Depends(get_optional_user)]
+
+
+def _load_patient_caregivers(clinical_db: Session, patient_ref_id: str) -> list[dict]:
+    links = list(
+        clinical_db.scalars(
+            select(CareTeamLink).where(
+                CareTeamLink.patient_ref_id == patient_ref_id,
+                CareTeamLink.relationship_role == UserRole.CAREGIVER,
+                CareTeamLink.is_active.is_(True),
+            )
+        )
+    )
+    items: list[dict] = []
+    for link in links:
+        cg_user = clinical_db.get(User, link.member_user_id)
+        if cg_user is None:
+            continue
+        active_scopes = sorted(get_active_consents(clinical_db, patient_ref_id, cg_user.id))
+        items.append({"user": cg_user, "active_scopes": active_scopes})
+    return items
+
+
+def _get_assigned_doctor_name(clinical_db: Session, patient_ref_id: str) -> str | None:
+    doc_id = clinical_db.scalar(
+        select(CareTeamLink.member_user_id).where(
+            CareTeamLink.patient_ref_id == patient_ref_id,
+            CareTeamLink.relationship_role == UserRole.DOCTOR,
+            CareTeamLink.is_active.is_(True),
+        )
+    )
+    if doc_id is None:
+        return None
+    doc = clinical_db.get(User, doc_id)
+    return doc.display_name if doc else None
+
+
+def _build_doctor_dashboard_context(
+    doctor: User,
+    clinical_db: Session,
+    pii_db: Session,
+    *,
+    error_message: str | None = None,
+    success_message: str | None = None,
+) -> dict:
+    patient_refs = list_doctor_patient_refs(clinical_db, doctor.id)
+    patients: list[dict] = []
+    for ref_id in patient_refs:
+        pii = pii_db.get(PatientPII, ref_id)
+        latest_stage = get_latest_stage(clinical_db, ref_id)
+        patients.append(
+            {
+                "patient_ref_id": ref_id,
+                "full_name": pii.full_name if pii else f"Patient {ref_id[:8]}",
+                "latest_stage": latest_stage,
+            }
+        )
+    return {
+        "current_user": doctor,
+        "patients": patients,
+        "stages": HOEHN_AND_YAHR_STAGES,
+        "error_message": error_message,
+        "success_message": success_message,
+    }
+
+
+def _build_patient_detail_context(
+    doctor: User,
+    patient_ref_id: str,
+    clinical_db: Session,
+    pii_db: Session,
+    *,
+    error_message: str | None = None,
+    success_message: str | None = None,
+) -> dict:
+    profile = clinical_db.get(PatientProfile, patient_ref_id)
+    pii = pii_db.get(PatientPII, patient_ref_id)
+    stage_history = get_stage_history(clinical_db, patient_ref_id)
+    caregivers = _load_patient_caregivers(clinical_db, patient_ref_id)
+    audit_logs = list(
+        clinical_db.scalars(
+            select(AuditLog)
+            .where(AuditLog.resource_id == patient_ref_id)
+            .order_by(desc(AuditLog.created_at))
+            .limit(15)
+        )
+    )
+    return {
+        "current_user": doctor,
+        "profile": profile,
+        "pii": pii,
+        "stage_history": stage_history,
+        "caregivers": caregivers,
+        "stages": HOEHN_AND_YAHR_STAGES,
+        "audit_logs": audit_logs,
+        "error_message": error_message,
+        "success_message": success_message,
+    }
+
+
+# ---------------------------------------------------------------------------
+# DOCTOR PORTAL
+# ---------------------------------------------------------------------------
+
+
+@router.get("/doctor", response_class=HTMLResponse)
+def doctor_dashboard(
+    request: Request,
+    current_user: OptionalUser,
+    clinical_db: ClinicalDB,
+    pii_db: PiiDB,
+) -> HTMLResponse:
+    if current_user is None:
+        return RedirectResponse(url="/login", status_code=status.HTTP_303_SEE_OTHER)
+    doctor = require_role(current_user, {UserRole.DOCTOR})
+    context = _build_doctor_dashboard_context(doctor, clinical_db, pii_db)
+    return templates.TemplateResponse(
+        request=request, name="doctor_dashboard.html", context=context
+    )
+
+
+@router.post("/doctor/patients/new", response_class=HTMLResponse)
+def doctor_create_patient(
+    request: Request,
+    current_user: OptionalUser,
+    clinical_db: ClinicalDB,
+    pii_db: PiiDB,
+    full_name: Annotated[str, Form()],
+    username: Annotated[str, Form()],
+    password: Annotated[str, Form()],
+    date_of_birth: Annotated[str, Form()] = "",
+    email: Annotated[str, Form()] = "",
+    phone: Annotated[str, Form()] = "",
+    medical_history_summary: Annotated[str, Form()] = "",
+    initial_stage: Annotated[str, Form()] = "",
+) -> HTMLResponse:
+    doctor = require_role(current_user, {UserRole.DOCTOR})
+    try:
+        profile = create_patient_account(
+            clinical_db,
+            pii_db,
+            doctor=doctor,
+            username=username,
+            password=password,
+            full_name=full_name,
+            date_of_birth=date_of_birth,
+            email=email,
+            phone=phone,
+            medical_history_summary=medical_history_summary,
+            initial_stage=initial_stage,
+        )
+    except ValueError as exc:
+        context = _build_doctor_dashboard_context(
+            doctor, clinical_db, pii_db, error_message=str(exc)
+        )
+        return templates.TemplateResponse(
+            request=request,
+            name="doctor_dashboard.html",
+            status_code=status.HTTP_400_BAD_REQUEST,
+            context=context,
+        )
+
+    return RedirectResponse(
+        url=f"/doctor/patients/{profile.patient_ref_id}",
+        status_code=status.HTTP_303_SEE_OTHER,
+    )
+
+
+@router.get("/doctor/patients/{patient_ref_id}", response_class=HTMLResponse)
+def doctor_patient_detail(
+    request: Request,
+    patient_ref_id: str,
+    current_user: OptionalUser,
+    clinical_db: ClinicalDB,
+    pii_db: PiiDB,
+) -> HTMLResponse:
+    if current_user is None:
+        return RedirectResponse(url="/login", status_code=status.HTTP_303_SEE_OTHER)
+    require_doctor_for_patient(clinical_db, current_user, patient_ref_id)
+    context = _build_patient_detail_context(current_user, patient_ref_id, clinical_db, pii_db)
+    return templates.TemplateResponse(
+        request=request, name="doctor_patient_detail.html", context=context
+    )
+
+
+@router.post("/doctor/patients/{patient_ref_id}/stage", response_class=HTMLResponse)
+def doctor_record_stage(
+    request: Request,
+    patient_ref_id: str,
+    current_user: OptionalUser,
+    clinical_db: ClinicalDB,
+    pii_db: PiiDB,
+    stage_value: Annotated[str, Form()],
+    clinical_notes: Annotated[str, Form()] = "",
+) -> HTMLResponse:
+    doctor = require_role(current_user, {UserRole.DOCTOR})
+    try:
+        record_disease_stage(
+            clinical_db,
+            doctor=doctor,
+            patient_ref_id=patient_ref_id,
+            stage_value=stage_value,
+            clinical_notes=clinical_notes,
+        )
+    except ValueError as exc:
+        context = _build_patient_detail_context(
+            doctor, patient_ref_id, clinical_db, pii_db, error_message=str(exc)
+        )
+        return templates.TemplateResponse(
+            request=request,
+            name="doctor_patient_detail.html",
+            status_code=status.HTTP_400_BAD_REQUEST,
+            context=context,
+        )
+
+    return RedirectResponse(
+        url=f"/doctor/patients/{patient_ref_id}",
+        status_code=status.HTTP_303_SEE_OTHER,
+    )
+
+
+@router.post("/doctor/patients/{patient_ref_id}/caregivers", response_class=HTMLResponse)
+def doctor_link_caregiver(
+    request: Request,
+    patient_ref_id: str,
+    current_user: OptionalUser,
+    clinical_db: ClinicalDB,
+    pii_db: PiiDB,
+    caregiver_username: Annotated[str, Form()],
+    display_name: Annotated[str, Form()] = "",
+    password: Annotated[str, Form()] = "",
+) -> HTMLResponse:
+    doctor = require_role(current_user, {UserRole.DOCTOR})
+    try:
+        link_or_create_caregiver(
+            clinical_db,
+            doctor=doctor,
+            patient_ref_id=patient_ref_id,
+            caregiver_username=caregiver_username,
+            display_name=display_name,
+            password=password,
+        )
+    except ValueError as exc:
+        context = _build_patient_detail_context(
+            doctor, patient_ref_id, clinical_db, pii_db, error_message=str(exc)
+        )
+        return templates.TemplateResponse(
+            request=request,
+            name="doctor_patient_detail.html",
+            status_code=status.HTTP_400_BAD_REQUEST,
+            context=context,
+        )
+
+    return RedirectResponse(
+        url=f"/doctor/patients/{patient_ref_id}",
+        status_code=status.HTTP_303_SEE_OTHER,
+    )
+
+
+# ---------------------------------------------------------------------------
+# PATIENT PORTAL
+# ---------------------------------------------------------------------------
+
+
+@router.get("/patient", response_class=HTMLResponse)
+def patient_portal(
+    request: Request,
+    current_user: OptionalUser,
+    clinical_db: ClinicalDB,
+    pii_db: PiiDB,
+) -> HTMLResponse:
+    if current_user is None:
+        return RedirectResponse(url="/login", status_code=status.HTTP_303_SEE_OTHER)
+    patient_user = require_role(current_user, {UserRole.PATIENT})
+
+    profile = clinical_db.scalar(
+        select(PatientProfile).where(PatientProfile.user_id == patient_user.id)
+    )
+    pii = pii_db.get(PatientPII, profile.patient_ref_id) if profile else None
+    latest_stage = get_latest_stage(clinical_db, profile.patient_ref_id) if profile else None
+    doctor_name = (
+        _get_assigned_doctor_name(clinical_db, profile.patient_ref_id) if profile else None
+    )
+    caregivers = _load_patient_caregivers(clinical_db, profile.patient_ref_id) if profile else []
+    audit_logs = (
+        list(
+            clinical_db.scalars(
+                select(AuditLog)
+                .where(
+                    (AuditLog.actor_user_id == patient_user.id)
+                    | (AuditLog.resource_id == profile.patient_ref_id)
+                )
+                .order_by(desc(AuditLog.created_at))
+                .limit(12)
+            )
+        )
+        if profile
+        else []
+    )
+
+    return templates.TemplateResponse(
+        request=request,
+        name="patient_portal.html",
+        context={
+            "current_user": patient_user,
+            "profile": profile,
+            "pii": pii,
+            "latest_stage": latest_stage,
+            "doctor_name": doctor_name,
+            "caregivers": caregivers,
+            "scope_labels": CONSENT_SCOPE_LABELS,
+            "audit_logs": audit_logs,
+        },
+    )
+
+
+@router.post("/patient/consents")
+def patient_update_consent(
+    current_user: OptionalUser,
+    clinical_db: ClinicalDB,
+    patient_ref_id: Annotated[str, Form()],
+    caregiver_user_id: Annotated[str, Form()],
+    scope: Annotated[str, Form()],
+    enabled: Annotated[str, Form()],
+) -> RedirectResponse:
+    patient_user = require_role(current_user, {UserRole.PATIENT})
+    set_caregiver_consent(
+        clinical_db,
+        actor=patient_user,
+        patient_ref_id=patient_ref_id,
+        caregiver_user_id=caregiver_user_id,
+        scope=scope,
+        enabled=enabled.lower() == "true",
+    )
+    return RedirectResponse(url="/patient", status_code=status.HTTP_303_SEE_OTHER)
+
+
+# ---------------------------------------------------------------------------
+# CAREGIVER PORTAL
+# ---------------------------------------------------------------------------
+
+
+@router.get("/caregiver", response_class=HTMLResponse)
+def caregiver_portal(
+    request: Request,
+    current_user: OptionalUser,
+    clinical_db: ClinicalDB,
+    pii_db: PiiDB,
+) -> HTMLResponse:
+    if current_user is None:
+        return RedirectResponse(url="/login", status_code=status.HTTP_303_SEE_OTHER)
+    caregiver = require_role(current_user, {UserRole.CAREGIVER})
+
+    patient_refs = list_caregiver_patient_refs(clinical_db, caregiver.id)
+    linked_patients: list[dict] = []
+    for ref_id in patient_refs:
+        pii = pii_db.get(PatientPII, ref_id)
+        active_scopes = get_active_consents(clinical_db, ref_id, caregiver.id)
+        can_view_stage = has_consent(clinical_db, ref_id, caregiver.id, ConsentScope.VIEW_STAGE)
+        latest_stage = get_latest_stage(clinical_db, ref_id) if can_view_stage else None
+        linked_patients.append(
+            {
+                "patient_ref_id": ref_id,
+                "patient_label": pii.full_name if pii else f"Patient {ref_id[:8]}",
+                "doctor_name": _get_assigned_doctor_name(clinical_db, ref_id),
+                "active_scopes": active_scopes,
+                "can_view_stage": can_view_stage,
+                "latest_stage": latest_stage,
+            }
+        )
+
+    return templates.TemplateResponse(
+        request=request,
+        name="caregiver_portal.html",
+        context={
+            "current_user": caregiver,
+            "linked_patients": linked_patients,
+            "scope_labels": CONSENT_SCOPE_LABELS,
+        },
+    )

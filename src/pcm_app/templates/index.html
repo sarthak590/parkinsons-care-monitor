@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+
+{% block content %}
+<header class="hero">
+  <span class="badge">Milestone 1 Complete &mdash; Role Portals &amp; Consent</span>
+  <h1>Parkinson's Care &amp; Monitoring</h1>
+  <p class="lead">
+    Privacy-by-design care coordination and longitudinal monitoring built for
+    everyday consumer devices using Python, SQLite, and free open-source tools.
+  </p>
+  <div class="hero-actions">
+    {% if current_user %}
+      <a class="btn btn-primary" href="/dashboard">Open Your Dashboard</a>
+    {% else %}
+      <a class="btn btn-primary" href="/login">Sign In to Continue</a>
+    {% endif %}
+  </div>
+</header>
+
+<section class="safety-banner" aria-label="Clinical Safety Notice">
+  <h2>Clinical &amp; Safety Boundary</h2>
+  <p>
+    This application supports monitoring and care coordination only. It does
+    <strong>not</strong> diagnose Parkinson's disease, prescribe or adjust
+    medications, or replace professional medical judgement. All stage-based
+    assessment rules require qualified clinician review before activation, and all
+    AI-generated summaries are strictly separated from clinically confirmed findings.
+  </p>
+</section>
+
+<section class="role-grid" aria-label="Application Roles">
+  {% for role in roles %}
+  <article class="card">
+    <div>
+      <h2>{{ role.title }}</h2>
+      <p>{{ role.description }}</p>
+    </div>
+    <p class="meta">Scheduled: {{ role.milestone }}</p>
+  </article>
+  {% endfor %}
+</section>
+
+<footer class="footer">
+  <span>Version {{ app_version }}</span>
+  <span>Storage: Dual SQLite (PII Isolated)</span>
+  <span>LLM Adapter: {{ llm_provider }}</span>
+</footer>
+{% endblock %}

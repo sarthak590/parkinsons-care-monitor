@@ -1,0 +1,33 @@
+# Environment & secrets
+.env
+.env.local
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# Local SQLite databases, ephemeral media, and research datasets (never commit!)
+data/
+research/data/
+*.db
+*.sqlite
+*.sqlite3
+*.wav
+*.flac
+*.mp3
+*.csv
+*.parquet
+
+# OS & Editor
+.DS_Store
+.vscode/
+.idea/
