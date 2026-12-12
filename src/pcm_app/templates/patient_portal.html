@@ -27,13 +27,76 @@
   </article>
 
   <article class="card">
-    <h2>Upcoming Assessments</h2>
-    <p>
-      Stage-aware consumer-device assessments (Finger-Tapping and Daily Check-In) will
-      appear here in <strong>Milestone 2</strong>.
-    </p>
+    <h2>Assigned Assessments ({{ assignments | length }})</h2>
+    {% if assignments %}
+      <ul class="perm-list">
+        {% for asg in assignments %}
+          <li class="assignment-row">
+            <div>
+              <strong>{{ module_labels.get(asg.module_id, asg.module_id) }}</strong>
+              &mdash; {{ asg.frequency_per_week }}x/week<br />
+              <span class="subtle">{{ asg.safety_notes }}</span>
+            </div>
+            <a class="btn btn-primary btn-sm" href="/assessments/{{ asg.id }}">
+              Start Assessment
+            </a>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p>
+        No assessments assigned yet. Your doctor will generate your stage-appropriate
+        plan once a protocol is approved.
+      </p>
+    {% endif %}
   </article>
 </section>
+
+{% if recent_sessions %}
+<section class="card section-gap">
+  <h2>Your Recent Completed Sessions</h2>
+  <p class="lead-small">
+    Stored for longitudinal tracking and doctor review (monitoring only, not diagnostic).
+  </p>
+  <table class="simple-table">
+    <thead>
+      <tr>
+        <th>Date (UTC)</th>
+        <th>Assessment</th>
+        <th>Med State</th>
+        <th>Quality</th>
+        <th>Recorded Measurements</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for item in recent_sessions %}
+      <tr>
+        <td>{{ item.session.completed_at.strftime("%Y-%m-%d %H:%M") }}</td>
+        <td>
+          <strong>{{ module_labels.get(item.session.module_id, item.session.module_id) }}</strong>
+          {% if item.assisted_by_name %}
+            <br /><span class="subtle">Assisted by {{ item.assisted_by_name }}</span>
+          {% endif %}
+        </td>
+        <td><span class="role-pill">{{ item.session.medication_state }}</span></td>
+        <td>
+          {% if item.session.quality_flag == "valid" %}
+            <span class="pill-granted">valid</span>
+          {% else %}
+            <span class="pill-draft">{{ item.session.quality_flag }}</span>
+          {% endif %}
+        </td>
+        <td>
+          {% for m in item.measurements %}
+            <span class="metric-chip">{{ m.metric_name }}: <strong>{{ m.metric_value }}</strong> {{ m.unit }}</span>
+          {% endfor %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
 
 <section class="card section-gap">
   <h2>Caregiver Consent Controls</h2>

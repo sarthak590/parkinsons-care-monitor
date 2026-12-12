@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from uuid import uuid4
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from pcm_app.core.database import ClinicalBase, PiiBase
@@ -172,3 +172,124 @@ class AuditLog(ClinicalBase):
     resource_id: Mapped[str] = mapped_column(String(80), default="", nullable=False)
     detail: Mapped[str] = mapped_column(Text, default="", nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class ProtocolReviewStatus(StrEnum):
+    DRAFT = "draft_pending_clinical_review"
+    APPROVED = "clinician_approved"
+    RETIRED = "retired"
+
+
+class AssignmentStatus(StrEnum):
+    PENDING = "pending"
+    COMPLETED = "completed"
+    CANCELLED = "cancelled"
+
+
+class AssessmentProtocol(ClinicalBase):
+    """Versioned stage-to-assessment rule set requiring explicit clinician approval."""
+
+    __tablename__ = "assessment_protocols"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    protocol_key: Mapped[str] = mapped_column(String(80), index=True, nullable=False)
+    version: Mapped[str] = mapped_column(String(30), nullable=False)
+    staging_system: Mapped[str] = mapped_column(
+        String(50), default="hoehn_and_yahr", nullable=False
+    )
+    clinical_review_status: Mapped[str] = mapped_column(
+        String(40), default=ProtocolReviewStatus.DRAFT, index=True, nullable=False
+    )
+    rules_json: Mapped[str] = mapped_column(Text, nullable=False)
+    created_by_doctor_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id"), nullable=False
+    )
+    approved_by_doctor_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id"), nullable=True
+    )
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class AssessmentAssignment(ClinicalBase):
+    """Scheduled consumer-device assessment assigned to a pseudonymized patient."""
+
+    __tablename__ = "assessment_assignments"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    patient_ref_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("patient_profiles.patient_ref_id"), index=True, nullable=False
+    )
+    protocol_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("assessment_protocols.id"), nullable=False
+    )
+    stage_value_snapshot: Mapped[str] = mapped_column(String(50), nullable=False)
+    module_id: Mapped[str] = mapped_column(String(50), index=True, nullable=False)
+    frequency_per_week: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    require_medication_state_tag: Mapped[bool] = mapped_column(
+        Boolean, default=True, nullable=False
+    )
+    seated_only: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    caregiver_assistance_level: Mapped[str] = mapped_column(
+        String(20), default="optional", nullable=False
+    )
+    safety_notes: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(20), default=AssignmentStatus.PENDING, index=True, nullable=False
+    )
+    assigned_by_doctor_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id"), nullable=False
+    )
+    due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class AssessmentSession(ClinicalBase):
+    """Timestamped record of a completed consumer-device assessment session."""
+
+    __tablename__ = "assessment_sessions"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    assignment_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("assessment_assignments.id"), index=True, nullable=True
+    )
+    patient_ref_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("patient_profiles.patient_ref_id"), index=True, nullable=False
+    )
+    module_id: Mapped[str] = mapped_column(String(50), index=True, nullable=False)
+    completed_by_user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id"), nullable=False
+    )
+    assisted_by_caregiver_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id"), nullable=True
+    )
+    medication_state: Mapped[str] = mapped_column(String(30), default="unsure", nullable=False)
+    device_metadata: Mapped[str] = mapped_column(String(200), default="", nullable=False)
+    quality_flag: Mapped[str] = mapped_column(String(30), default="valid", nullable=False)
+    notes: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    completed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, index=True
+    )
+
+
+class DerivedMeasurement(ClinicalBase):
+    """Structured quantitative metric extracted from an assessment session."""
+
+    __tablename__ = "derived_measurements"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    session_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("assessment_sessions.id"), index=True, nullable=False
+    )
+    patient_ref_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("patient_profiles.patient_ref_id"), index=True, nullable=False
+    )
+    module_id: Mapped[str] = mapped_column(String(50), index=True, nullable=False)
+    metric_name: Mapped[str] = mapped_column(String(80), index=True, nullable=False)
+    metric_value: Mapped[float] = mapped_column(Float, nullable=False)
+    unit: Mapped[str] = mapped_column(String(30), nullable=False)
+    quality_flag: Mapped[str] = mapped_column(String(30), default="valid", nullable=False)
+    pipeline_version: Mapped[str] = mapped_column(String(40), nullable=False)
+    recorded_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, index=True
+    )

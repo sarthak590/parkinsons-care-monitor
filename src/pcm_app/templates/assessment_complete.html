@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+
+{% block title %}Assessment Saved — Parkinson's Care &amp; Monitoring{% endblock %}
+
+{% block content %}
+<header class="hero">
+  <span class="badge">Session Recorded</span>
+  <h1>Thank You &mdash; {{ module_label }} Saved</h1>
+  <p class="lead">
+    Your timestamped measurements have been stored for longitudinal tracking and
+    review by your doctor.
+  </p>
+</header>
+
+{% if notice_message %}
+  <div class="safety-banner">
+    <h2>Notice</h2>
+    <p>{{ notice_message }}</p>
+  </div>
+{% endif %}
+
+{% if session %}
+  <div class="safety-banner">
+    <h2>Monitoring Only &mdash; Not a Diagnosis</h2>
+    <p>
+      These numbers are objective technical measurements from your consumer device.
+      They are <strong>not</strong> a medical diagnosis or severity score. Your doctor
+      will interpret trends alongside your clinical visits.
+    </p>
+  </div>
+
+  <section class="card">
+    <h2>Recorded Session Summary</h2>
+    <p>
+      <strong>Medication State:</strong> <span class="role-pill">{{ session.medication_state }}</span>
+      &middot;
+      <strong>Data Quality:</strong>
+      {% if session.quality_flag == "valid" %}
+        <span class="pill-granted">valid</span>
+      {% else %}
+        <span class="pill-draft">{{ session.quality_flag }}</span>
+      {% endif %}
+    </p>
+    <table class="simple-table">
+      <thead>
+        <tr>
+          <th>Measurement</th>
+          <th>Value</th>
+          <th>Unit</th>
+          <th>Pipeline</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for m in measurements %}
+        <tr>
+          <td><code>{{ m.metric_name }}</code></td>
+          <td><strong>{{ m.metric_value }}</strong></td>
+          <td>{{ m.unit }}</td>
+          <td><code>{{ m.pipeline_version }}</code></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </section>
+{% endif %}
+
+<p class="section-gap">
+  <a class="btn btn-primary" href="{{ return_url }}">Return to Your Portal</a>
+</p>
+{% endblock %}

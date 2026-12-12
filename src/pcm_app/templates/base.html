@@ -13,6 +13,9 @@
         <div class="nav-actions">
           {% if current_user %}
             <a class="nav-link" href="/dashboard">Dashboard</a>
+            {% if current_user.role == "doctor" %}
+              <a class="nav-link" href="/doctor/protocols">Stage Protocols</a>
+            {% endif %}
             <span class="role-pill">{{ current_user.role }}</span>
             <form method="post" action="/logout" class="inline-form">
               <button type="submit" class="btn btn-secondary">Sign Out</button>

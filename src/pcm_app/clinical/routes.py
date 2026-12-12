@@ -9,6 +9,16 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
+from pcm_app.assessments.service import list_patient_sessions_with_metrics
+from pcm_app.clinical.planner import (
+    MODULE_LABELS,
+    approve_protocol,
+    generate_stage_assignments_for_patient,
+    get_active_approved_protocol,
+    list_patient_assignments,
+    list_protocols,
+    parse_protocol_rules,
+)
 from pcm_app.clinical.service import (
     HOEHN_AND_YAHR_STAGES,
     create_patient_account,
@@ -144,6 +154,9 @@ def _build_patient_detail_context(
     pii = pii_db.get(PatientPII, patient_ref_id)
     stage_history = get_stage_history(clinical_db, patient_ref_id)
     caregivers = _load_patient_caregivers(clinical_db, patient_ref_id)
+    assignments = list_patient_assignments(clinical_db, patient_ref_id)
+    recent_sessions = list_patient_sessions_with_metrics(clinical_db, patient_ref_id)
+    active_protocol = get_active_approved_protocol(clinical_db)
     audit_logs = list(
         clinical_db.scalars(
             select(AuditLog)
@@ -158,6 +171,10 @@ def _build_patient_detail_context(
         "pii": pii,
         "stage_history": stage_history,
         "caregivers": caregivers,
+        "assignments": assignments,
+        "recent_sessions": recent_sessions,
+        "active_protocol": active_protocol,
+        "module_labels": MODULE_LABELS,
         "stages": HOEHN_AND_YAHR_STAGES,
         "audit_logs": audit_logs,
         "error_message": error_message,
@@ -165,8 +182,28 @@ def _build_patient_detail_context(
     }
 
 
+def _build_protocols_context(
+    doctor: User,
+    clinical_db: Session,
+    *,
+    error_message: str | None = None,
+    success_message: str | None = None,
+) -> dict:
+    items = [
+        {"protocol": proto, "rules": parse_protocol_rules(proto)}
+        for proto in list_protocols(clinical_db)
+    ]
+    return {
+        "current_user": doctor,
+        "protocols": items,
+        "module_labels": MODULE_LABELS,
+        "error_message": error_message,
+        "success_message": success_message,
+    }
+
+
 # ---------------------------------------------------------------------------
-# DOCTOR PORTAL
+# DOCTOR PORTAL & PROTOCOL GOVERNANCE
 # ---------------------------------------------------------------------------
 
 
@@ -183,6 +220,59 @@ def doctor_dashboard(
     context = _build_doctor_dashboard_context(doctor, clinical_db, pii_db)
     return templates.TemplateResponse(
         request=request, name="doctor_dashboard.html", context=context
+    )
+
+
+@router.get("/doctor/protocols", response_class=HTMLResponse)
+def doctor_protocols_page(
+    request: Request,
+    current_user: OptionalUser,
+    clinical_db: ClinicalDB,
+) -> HTMLResponse:
+    if current_user is None:
+        return RedirectResponse(url="/login", status_code=status.HTTP_303_SEE_OTHER)
+    doctor = require_role(current_user, {UserRole.DOCTOR})
+    context = _build_protocols_context(doctor, clinical_db)
+    return templates.TemplateResponse(
+        request=request, name="doctor_protocols.html", context=context
+    )
+
+
+@router.post("/doctor/protocols/{protocol_id}/approve", response_class=HTMLResponse)
+def doctor_approve_protocol(
+    request: Request,
+    protocol_id: str,
+    current_user: OptionalUser,
+    clinical_db: ClinicalDB,
+    clinician_acknowledgement: Annotated[str, Form()] = "",
+) -> HTMLResponse:
+    doctor = require_role(current_user, {UserRole.DOCTOR})
+    try:
+        protocol = approve_protocol(
+            clinical_db,
+            doctor=doctor,
+            protocol_id=protocol_id,
+            clinician_acknowledgement=clinician_acknowledgement.lower() == "true",
+        )
+    except ValueError as exc:
+        context = _build_protocols_context(doctor, clinical_db, error_message=str(exc))
+        return templates.TemplateResponse(
+            request=request,
+            name="doctor_protocols.html",
+            status_code=status.HTTP_400_BAD_REQUEST,
+            context=context,
+        )
+
+    context = _build_protocols_context(
+        doctor,
+        clinical_db,
+        success_message=(
+            f"Protocol '{protocol.protocol_key}' ({protocol.version}) is now "
+            "Clinician Approved and active."
+        ),
+    )
+    return templates.TemplateResponse(
+        request=request, name="doctor_protocols.html", context=context
     )
 
 
@@ -286,6 +376,45 @@ def doctor_record_stage(
     )
 
 
+@router.post("/doctor/patients/{patient_ref_id}/plan", response_class=HTMLResponse)
+def doctor_generate_plan(
+    request: Request,
+    patient_ref_id: str,
+    current_user: OptionalUser,
+    clinical_db: ClinicalDB,
+    pii_db: PiiDB,
+) -> HTMLResponse:
+    doctor = require_role(current_user, {UserRole.DOCTOR})
+    try:
+        created = generate_stage_assignments_for_patient(
+            clinical_db,
+            doctor=doctor,
+            patient_ref_id=patient_ref_id,
+        )
+    except ValueError as exc:
+        context = _build_patient_detail_context(
+            doctor, patient_ref_id, clinical_db, pii_db, error_message=str(exc)
+        )
+        return templates.TemplateResponse(
+            request=request,
+            name="doctor_patient_detail.html",
+            status_code=status.HTTP_400_BAD_REQUEST,
+            context=context,
+        )
+
+    msg = (
+        f"Scheduled {len(created)} new stage-aware assessment assignment(s)."
+        if created
+        else "All stage-appropriate assignments are already pending for this patient."
+    )
+    context = _build_patient_detail_context(
+        doctor, patient_ref_id, clinical_db, pii_db, success_message=msg
+    )
+    return templates.TemplateResponse(
+        request=request, name="doctor_patient_detail.html", context=context
+    )
+
+
 @router.post("/doctor/patients/{patient_ref_id}/caregivers", response_class=HTMLResponse)
 def doctor_link_caregiver(
     request: Request,
@@ -349,6 +478,14 @@ def patient_portal(
         _get_assigned_doctor_name(clinical_db, profile.patient_ref_id) if profile else None
     )
     caregivers = _load_patient_caregivers(clinical_db, profile.patient_ref_id) if profile else []
+    assignments = (
+        list_patient_assignments(clinical_db, profile.patient_ref_id) if profile else []
+    )
+    recent_sessions = (
+        list_patient_sessions_with_metrics(clinical_db, profile.patient_ref_id, limit=6)
+        if profile
+        else []
+    )
     audit_logs = (
         list(
             clinical_db.scalars(
@@ -375,6 +512,9 @@ def patient_portal(
             "latest_stage": latest_stage,
             "doctor_name": doctor_name,
             "caregivers": caregivers,
+            "assignments": assignments,
+            "recent_sessions": recent_sessions,
+            "module_labels": MODULE_LABELS,
             "scope_labels": CONSENT_SCOPE_LABELS,
             "audit_logs": audit_logs,
         },
@@ -424,7 +564,11 @@ def caregiver_portal(
         pii = pii_db.get(PatientPII, ref_id)
         active_scopes = get_active_consents(clinical_db, ref_id, caregiver.id)
         can_view_stage = has_consent(clinical_db, ref_id, caregiver.id, ConsentScope.VIEW_STAGE)
+        can_assist = has_consent(
+            clinical_db, ref_id, caregiver.id, ConsentScope.ASSIST_ASSESSMENTS
+        )
         latest_stage = get_latest_stage(clinical_db, ref_id) if can_view_stage else None
+        assignments = list_patient_assignments(clinical_db, ref_id) if can_assist else []
         linked_patients.append(
             {
                 "patient_ref_id": ref_id,
@@ -432,7 +576,9 @@ def caregiver_portal(
                 "doctor_name": _get_assigned_doctor_name(clinical_db, ref_id),
                 "active_scopes": active_scopes,
                 "can_view_stage": can_view_stage,
+                "can_assist_assessments": can_assist,
                 "latest_stage": latest_stage,
+                "assignments": assignments,
             }
         )
 
@@ -442,6 +588,7 @@ def caregiver_portal(
         context={
             "current_user": caregiver,
             "linked_patients": linked_patients,
+            "module_labels": MODULE_LABELS,
             "scope_labels": CONSENT_SCOPE_LABELS,
         },
     )

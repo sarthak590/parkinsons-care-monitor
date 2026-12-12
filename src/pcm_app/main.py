@@ -13,6 +13,8 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from pcm_app import __version__
+from pcm_app.assessments.routes import router as assessments_router
+from pcm_app.clinical.planner import ensure_default_draft_protocol
 from pcm_app.clinical.routes import router as portals_router
 from pcm_app.config import Settings, get_settings
 from pcm_app.core.database import DatabaseManager
@@ -104,6 +106,7 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
             with db_manager.ClinicalSessionLocal() as clin_db:
                 with db_manager.PiiSessionLocal() as pii_db:
                     seed_demo_accounts(clin_db, pii_db)
+                ensure_default_draft_protocol(clin_db)
         yield
         db_manager.dispose()
 
@@ -122,6 +125,7 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     templates = Jinja2Templates(directory=TEMPLATES_DIR)
     app.include_router(portals_router)
+    app.include_router(assessments_router)
 
     def get_clinical_db() -> Session:
         yield from db_manager.get_clinical_session()

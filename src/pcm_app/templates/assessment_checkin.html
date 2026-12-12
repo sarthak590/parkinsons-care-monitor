@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+
+{% block title %}{{ module_label }} — Assessment{% endblock %}
+
+{% block content %}
+<p><a class="nav-link" href="{{ return_url }}">&larr; Back to Portal</a></p>
+
+<header class="hero">
+  <span class="badge">Assessment Module 1</span>
+  <h1>{{ module_label }}</h1>
+  <p class="lead">
+    Record your current medication state and how you feel today so your doctor has
+    clear context when reviewing trends.
+  </p>
+</header>
+
+{% if is_caregiver_assisted %}
+  <div class="success-box">
+    Caregiver-Assisted Mode: This session will be transparently tagged as assisted by
+    <strong>{{ current_user.display_name }}</strong>.
+  </div>
+{% endif %}
+
+{% if error_message %}
+  <div class="error-box" role="alert">{{ error_message }}</div>
+{% endif %}
+
+<section class="card">
+  <form method="post" action="/assessments/{{ assignment.id }}/checkin" class="stack-form">
+    <label class="field">
+      <span>Current Medication State *</span>
+      <select name="medication_state" required>
+        {% for key, label in medication_states %}
+          <option value="{{ key }}">{{ label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+
+    <label class="field">
+      <span>Fatigue Level Today (1 = Very Rested, 5 = Very Fatigued) *</span>
+      <select name="fatigue_score" required>
+        <option value="1">1 — Very rested</option>
+        <option value="2">2 — Mildly tired</option>
+        <option value="3" selected>3 — Moderate</option>
+        <option value="4">4 — Fatigued</option>
+        <option value="5">5 — Very fatigued</option>
+      </select>
+    </label>
+
+    <label class="field">
+      <span>Last Night's Sleep Quality (1 = Very Poor, 5 = Very Good) *</span>
+      <select name="sleep_quality_score" required>
+        <option value="1">1 — Very poor</option>
+        <option value="2">2 — Poor</option>
+        <option value="3" selected>3 — Fair</option>
+        <option value="4">4 — Good</option>
+        <option value="5">5 — Very good</option>
+      </select>
+    </label>
+
+    <label class="field">
+      <span>Everyday Movement Comfort (1 = Difficult, 5 = Comfortable) *</span>
+      <select name="mobility_comfort_score" required>
+        <option value="1">1 — Very difficult</option>
+        <option value="2">2 — Somewhat difficult</option>
+        <option value="3" selected>3 — Moderate</option>
+        <option value="4">4 — Comfortable</option>
+        <option value="5">5 — Very comfortable</option>
+      </select>
+    </label>
+
+    <label class="field">
+      <span>Optional Note for Your Doctor</span>
+      <textarea
+        name="notes"
+        rows="3"
+        placeholder="Any observations about timing, stiffness, tremor, or daily routine..."
+      ></textarea>
+    </label>
+
+    <button type="submit" class="btn btn-primary btn-block">Save Daily Check-In</button>
+  </form>
+</section>
+{% endblock %}

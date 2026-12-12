@@ -1,0 +1,102 @@
+{% extends "base.html" %}
+
+{% block title %}Stage Protocols — Doctor Portal{% endblock %}
+
+{% block content %}
+<p><a class="nav-link" href="/doctor">&larr; Back to Doctor Dashboard</a></p>
+
+<header class="hero">
+  <span class="badge">Clinical Governance</span>
+  <h1>Stage-Based Assessment Protocols</h1>
+  <p class="lead">
+    Review and approve which consumer-device assessments map to each Parkinson's disease stage.
+    <strong>Unapproved draft rules can never be activated for patients.</strong>
+  </p>
+</header>
+
+{% if error_message %}
+  <div class="error-box" role="alert">{{ error_message }}</div>
+{% endif %}
+{% if success_message %}
+  <div class="success-box" role="status">{{ success_message }}</div>
+{% endif %}
+
+{% for item in protocols %}
+<section class="card section-gap">
+  <div class="protocol-header">
+    <div>
+      <h2>{{ item.protocol.protocol_key }} (<code>{{ item.protocol.version }}</code>)</h2>
+      <p class="subtle">
+        Staging System: <code>{{ item.protocol.staging_system }}</code>
+        {% if item.protocol.approved_at %}
+          &middot; Approved {{ item.protocol.approved_at.strftime("%Y-%m-%d %H:%M UTC") }}
+        {% endif %}
+      </p>
+    </div>
+    <div>
+      {% if item.protocol.clinical_review_status == "clinician_approved" %}
+        <span class="pill-granted">Clinician Approved (Active)</span>
+      {% elif item.protocol.clinical_review_status == "draft_pending_clinical_review" %}
+        <span class="pill-draft">Draft &mdash; Pending Clinical Review</span>
+      {% else %}
+        <span class="pill-locked">Retired</span>
+      {% endif %}
+    </div>
+  </div>
+
+  <p class="lead-small">{{ item.rules.safety_notice }}</p>
+
+  <table class="simple-table">
+    <thead>
+      <tr>
+        <th>Stage</th>
+        <th>Assigned Modules</th>
+        <th>Caregiver Assistance</th>
+        <th>Safety Exclusions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for rule in item.rules.stage_rules %}
+      <tr>
+        <td>
+          <strong>{{ rule.stage_code }}</strong><br />
+          <span class="subtle">{{ rule.stage_label }}</span>
+        </td>
+        <td>
+          {% for mod in rule.allowed_modules %}
+            <div>
+              <strong>{{ module_labels.get(mod.module_id, mod.module_id) }}</strong>
+              ({{ mod.frequency_per_week }}x/week)
+            </div>
+          {% endfor %}
+        </td>
+        <td><span class="role-pill">{{ rule.caregiver_assistance_level }}</span></td>
+        <td>{{ rule.safety_exclusions | join(" ") }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  {% if item.protocol.clinical_review_status == "draft_pending_clinical_review" %}
+  <form
+    method="post"
+    action="/doctor/protocols/{{ item.protocol.id }}/approve"
+    class="approval-box"
+  >
+    <label class="checkbox-field">
+      <input type="checkbox" name="clinician_acknowledgement" value="true" required />
+      <span>
+        I confirm I have reviewed these stage-to-assessment rules and approve activating
+        them for deterministic workflow planning (monitoring only, non-diagnostic).
+      </span>
+    </label>
+    <button type="submit" class="btn btn-primary">Sign Off &amp; Approve Protocol</button>
+  </form>
+  {% endif %}
+</section>
+{% else %}
+<section class="card">
+  <p>No protocols found.</p>
+</section>
+{% endfor %}
+{% endblock %}

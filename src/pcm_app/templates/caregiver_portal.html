@@ -38,6 +38,35 @@
       </article>
 
       <article class="sub-card">
+        <h3>Assigned Assessments</h3>
+        {% if item.can_assist_assessments %}
+          {% if item.assignments %}
+            <ul class="perm-list">
+              {% for asg in item.assignments %}
+                <li class="assignment-row">
+                  <div>
+                    <strong>{{ module_labels.get(asg.module_id, asg.module_id) }}</strong><br />
+                    <span class="subtle">
+                      {{ asg.frequency_per_week }}x/week &middot; {{ asg.caregiver_assistance_level }}
+                    </span>
+                  </div>
+                  <a class="btn btn-secondary btn-sm" href="/assessments/{{ asg.id }}">
+                    Assist Patient
+                  </a>
+                </li>
+              {% endfor %}
+            </ul>
+          {% else %}
+            <p class="subtle">No assessments assigned yet.</p>
+          {% endif %}
+        {% else %}
+          <p class="pill-locked">
+            Restricted &mdash; requires patient consent (<code>assist_assessments</code>)
+          </p>
+        {% endif %}
+      </article>
+
+      <article class="sub-card">
         <h3>Your Active Permissions</h3>
         <ul class="perm-list">
           {% for scope, label in scope_labels.items() %}

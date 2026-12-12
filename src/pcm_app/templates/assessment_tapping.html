@@ -1,0 +1,174 @@
+{% extends "base.html" %}
+
+{% block title %}{{ module_label }} — Assessment{% endblock %}
+
+{% block content %}
+<p><a class="nav-link" href="{{ return_url }}">&larr; Back to Portal</a></p>
+
+<header class="hero">
+  <span class="badge">Assessment Module 1 &mdash; Seated Consumer Task</span>
+  <h1>{{ module_label }}</h1>
+  <p class="lead">
+    Sit comfortably with your device resting on a table or lap. Tap
+    <strong>LEFT</strong> and <strong>RIGHT</strong> alternately at a steady, comfortable
+    pace for 20 seconds (or press keyboard keys <code>A</code> and <code>L</code>).
+  </p>
+</header>
+
+{% if is_caregiver_assisted %}
+  <div class="success-box">
+    Caregiver-Assisted Mode: Helping <strong>setup/record</strong> will be logged as
+    assisted by <strong>{{ current_user.display_name }}</strong>.
+  </div>
+{% endif %}
+
+{% if assignment.safety_notes %}
+  <div class="safety-banner">
+    <h2>Safety Reminder</h2>
+    <p>{{ assignment.safety_notes }}</p>
+  </div>
+{% endif %}
+
+{% if error_message %}
+  <div class="error-box" role="alert">{{ error_message }}</div>
+{% endif %}
+
+<section class="card">
+  <form id="tapping-form" method="post" action="/assessments/{{ assignment.id }}/tapping" class="stack-form">
+    <label class="field">
+      <span>Step 1: Current Medication State *</span>
+      <select name="medication_state" required>
+        {% for key, label in medication_states %}
+          <option value="{{ key }}">{{ label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+
+    <div class="tap-status-bar">
+      <div><strong>Time Remaining:</strong> <span id="timer-display">20.0</span>s</div>
+      <div><strong>Taps Recorded:</strong> <span id="tap-count-display">0</span></div>
+    </div>
+
+    <div class="tap-controls">
+      <button type="button" id="start-btn" class="btn btn-primary">
+        Start 20-Second Tapping Test
+      </button>
+      <button type="button" id="reset-btn" class="btn btn-secondary">
+        Reset
+      </button>
+    </div>
+
+    <div class="tap-arena" aria-label="Finger Tapping Targets">
+      <button type="button" id="tap-left" class="tap-pad" disabled>
+        LEFT<br /><span class="tap-hint">(or key A)</span>
+      </button>
+      <button type="button" id="tap-right" class="tap-pad" disabled>
+        RIGHT<br /><span class="tap-hint">(or key L)</span>
+      </button>
+    </div>
+
+    <input type="hidden" id="tap-events-json" name="tap_events_json" value="[]" />
+    <input type="hidden" name="duration_ms" value="20000" />
+    <input type="hidden" id="input-mode" name="input_mode" value="browser" />
+
+    <label class="field">
+      <span>Optional Note (e.g., which hand was used)</span>
+      <input type="text" name="notes" placeholder="e.g., Right hand, seated at desk" />
+    </label>
+
+    <button type="submit" id="submit-btn" class="btn btn-primary btn-block" disabled>
+      Save Tapping Measurements
+    </button>
+  </form>
+</section>
+
+<script>
+  (function () {
+    const DURATION_MS = 20000;
+    const startBtn = document.getElementById("start-btn");
+    const resetBtn = document.getElementById("reset-btn");
+    const leftPad = document.getElementById("tap-left");
+    const rightPad = document.getElementById("tap-right");
+    const submitBtn = document.getElementById("submit-btn");
+    const timerDisplay = document.getElementById("timer-display");
+    const countDisplay = document.getElementById("tap-count-display");
+    const payloadInput = document.getElementById("tap-events-json");
+    const modeInput = document.getElementById("input-mode");
+
+    let running = false;
+    let startTime = 0;
+    let events = [];
+    let tickHandle = null;
+
+    function finishTest() {
+      running = false;
+      clearInterval(tickHandle);
+      leftPad.disabled = true;
+      rightPad.disabled = true;
+      timerDisplay.textContent = "0.0";
+      payloadInput.value = JSON.stringify(events);
+      submitBtn.disabled = false;
+      startBtn.textContent = "Completed — Save Below or Reset";
+    }
+
+    function recordTap(target, mode) {
+      if (!running) return;
+      const elapsed = performance.now() - startTime;
+      if (elapsed > DURATION_MS) {
+        finishTest();
+        return;
+      }
+      events.push({ t: Math.round(elapsed * 100) / 100, target: target });
+      countDisplay.textContent = String(events.length);
+      if (mode) modeInput.value = mode;
+    }
+
+    startBtn.addEventListener("click", function () {
+      events = [];
+      countDisplay.textContent = "0";
+      payloadInput.value = "[]";
+      running = true;
+      startTime = performance.now();
+      leftPad.disabled = false;
+      rightPad.disabled = false;
+      submitBtn.disabled = true;
+      startBtn.disabled = true;
+      startBtn.textContent = "Test Running — Tap LEFT & RIGHT!";
+
+      tickHandle = setInterval(function () {
+        const remaining = Math.max(0, DURATION_MS - (performance.now() - startTime));
+        timerDisplay.textContent = (remaining / 1000).toFixed(1);
+        if (remaining <= 0) finishTest();
+      }, 100);
+    });
+
+    resetBtn.addEventListener("click", function () {
+      running = false;
+      clearInterval(tickHandle);
+      events = [];
+      timerDisplay.textContent = "20.0";
+      countDisplay.textContent = "0";
+      payloadInput.value = "[]";
+      leftPad.disabled = true;
+      rightPad.disabled = true;
+      submitBtn.disabled = true;
+      startBtn.disabled = false;
+      startBtn.textContent = "Start 20-Second Tapping Test";
+    });
+
+    leftPad.addEventListener("pointerdown", function (e) {
+      recordTap("left", e.pointerType || "pointer");
+    });
+    rightPad.addEventListener("pointerdown", function (e) {
+      recordTap("right", e.pointerType || "pointer");
+    });
+
+    document.addEventListener("keydown", function (e) {
+      if (!running || e.repeat) return;
+      const key = e.key.toLowerCase();
+      if (key === "a") recordTap("left", "keyboard");
+      if (key === "l") recordTap("right", "keyboard");
+    });
+  })();
+</script>
+{% endblock %}

@@ -131,6 +131,123 @@ body {
   margin: 0.15rem 0.15rem 0.15rem 0;
 }
 
+.pill-draft {
+  display: inline-block;
+  background-color: var(--warn-bg);
+  border: 1px solid var(--warn-border);
+  color: var(--warn-text);
+  font-size: 0.75rem;
+  font-weight: 700;
+  padding: 0.2rem 0.65rem;
+  border-radius: 999px;
+}
+
+.protocol-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.75rem;
+}
+
+.approval-box {
+  margin-top: 1.25rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  align-items: flex-start;
+}
+
+.checkbox-field {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+  font-size: 0.92rem;
+  cursor: pointer;
+}
+
+.checkbox-field input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+  margin-top: 0.15rem;
+  flex-shrink: 0;
+}
+
+.assignment-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+
+.metric-chip {
+  display: inline-block;
+  background-color: #f1f5f9;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.15rem 0.45rem;
+  margin: 0.15rem 0.2rem 0.15rem 0;
+  font-size: 0.8rem;
+}
+
+.tap-status-bar {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.85rem 1rem;
+  background-color: #f1f5f9;
+  border-radius: 10px;
+  font-size: 1.05rem;
+}
+
+.tap-controls {
+  display: flex;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.tap-arena {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1rem;
+  margin: 0.5rem 0;
+}
+
+.tap-pad {
+  min-height: 150px;
+  border-radius: 16px;
+  border: 3px solid var(--primary);
+  background-color: #ecfeff;
+  color: var(--primary);
+  font-size: 1.5rem;
+  font-weight: 800;
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+}
+
+.tap-pad:active:not(:disabled) {
+  background-color: var(--primary);
+  color: #ffffff;
+  transform: scale(0.98);
+}
+
+.tap-pad:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.tap-hint {
+  font-size: 0.85rem;
+  font-weight: 500;
+}
+
 h1 {
   margin: 0.75rem 0 0.5rem;
   font-size: 2rem;

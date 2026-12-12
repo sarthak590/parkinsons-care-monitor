@@ -95,6 +95,119 @@
   </div>
 </section>
 
+<section class="card section-gap">
+  <div class="protocol-header">
+    <div>
+      <h2>Stage-Aware Assessment Plan</h2>
+      <p class="lead-small">
+        Generated deterministically from the patient's latest recorded stage and the active
+        clinician-approved protocol (no AI guessing).
+      </p>
+    </div>
+    <form method="post" action="/doctor/patients/{{ profile.patient_ref_id }}/plan" class="inline-form">
+      <button type="submit" class="btn btn-primary">Generate Stage-Aware Assignments</button>
+    </form>
+  </div>
+
+  {% if not active_protocol %}
+    <div class="safety-banner">
+      <h2>Clinician Protocol Approval Required</h2>
+      <p>
+        No stage protocol has been clinically approved yet. Visit
+        <a href="/doctor/protocols"><strong>Stage Protocols</strong></a> to review and approve
+        a protocol before generating assignments.
+      </p>
+    </div>
+  {% else %}
+    <p class="subtle">
+      Active Approved Protocol: <code>{{ active_protocol.protocol_key }}</code>
+      ({{ active_protocol.version }})
+    </p>
+  {% endif %}
+
+  {% if assignments %}
+    <table class="simple-table">
+      <thead>
+        <tr>
+          <th>Assessment Module</th>
+          <th>Frequency</th>
+          <th>Stage Snapshot</th>
+          <th>Caregiver Role</th>
+          <th>Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for asg in assignments %}
+        <tr>
+          <td>
+            <strong>{{ module_labels.get(asg.module_id, asg.module_id) }}</strong><br />
+            <span class="subtle">{{ asg.safety_notes }}</span>
+          </td>
+          <td>{{ asg.frequency_per_week }}x / week</td>
+          <td><span class="role-pill">{{ asg.stage_value_snapshot }}</span></td>
+          <td>{{ asg.caregiver_assistance_level }}</td>
+          <td><span class="pill-granted">{{ asg.status }}</span></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <p>No assessment assignments scheduled yet.</p>
+  {% endif %}
+</section>
+
+<section class="card section-gap">
+  <h2>Recent Assessment Sessions &amp; Derived Measurements</h2>
+  <p class="lead-small">
+    Objective timestamped metrics extracted from consumer-device sessions (monitoring data
+    for clinician interpretation; not diagnostic or clinical severity scores).
+  </p>
+  {% if recent_sessions %}
+    <table class="simple-table">
+      <thead>
+        <tr>
+          <th>Date (UTC)</th>
+          <th>Module &amp; Context</th>
+          <th>Med State</th>
+          <th>Quality</th>
+          <th>Derived Measurements</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in recent_sessions %}
+        <tr>
+          <td>{{ item.session.completed_at.strftime("%Y-%m-%d %H:%M") }}</td>
+          <td>
+            <strong>{{ module_labels.get(item.session.module_id, item.session.module_id) }}</strong>
+            {% if item.assisted_by_name %}
+              <br /><span class="pill-draft">Caregiver Assisted: {{ item.assisted_by_name }}</span>
+            {% endif %}
+            {% if item.session.notes %}
+              <br /><span class="subtle">Note: {{ item.session.notes }}</span>
+            {% endif %}
+          </td>
+          <td><span class="role-pill">{{ item.session.medication_state }}</span></td>
+          <td>
+            {% if item.session.quality_flag == "valid" %}
+              <span class="pill-granted">valid</span>
+            {% else %}
+              <span class="pill-draft">{{ item.session.quality_flag }}</span>
+            {% endif %}
+          </td>
+          <td>
+            {% for m in item.measurements %}
+              <span class="metric-chip">{{ m.metric_name }}: <strong>{{ m.metric_value }}</strong> {{ m.unit }}</span>
+            {% endfor %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <p>No completed assessment sessions recorded for this patient yet.</p>
+  {% endif %}
+</section>
+
 <section class="portal-split section-gap">
   <div class="card">
     <h2>Linked Caregivers &amp; Active Consents</h2>
