@@ -36,6 +36,14 @@ from pcm_app.clinical.service import (
     set_caregiver_consent,
     set_patient_raw_audio_consent,
 )
+from pcm_app.coordination.medications import (
+    compute_adherence_summary,
+    get_due_reminders_for_patient,
+)
+from pcm_app.coordination.messaging import (
+    list_care_messages,
+    list_unread_notifications,
+)
 from pcm_app.core.models import (
     AuditLog,
     CareTeamLink,
@@ -149,6 +157,7 @@ def _build_doctor_dashboard_context(
     return {
         "current_user": doctor,
         "patients": patients,
+        "unread_notifications": list_unread_notifications(clinical_db, doctor.id),
         "stages": HOEHN_AND_YAHR_STAGES,
         "error_message": error_message,
         "success_message": success_message,
@@ -174,6 +183,9 @@ def _build_patient_detail_context(
     trend_views = build_patient_trend_views(clinical_db, patient_ref_id)
     clinical_notes = list_clinical_notes(clinical_db, patient_ref_id, shared_only=False)
     ai_observations = list_patient_ai_observations(clinical_db, patient_ref_id)
+    due_reminders = get_due_reminders_for_patient(clinical_db, patient_ref_id)
+    adherence_summary = compute_adherence_summary(clinical_db, patient_ref_id)
+    care_messages = list_care_messages(clinical_db, patient_ref_id)
     active_protocol = get_active_approved_protocol(clinical_db)
     audit_logs = list(
         clinical_db.scalars(
@@ -194,6 +206,9 @@ def _build_patient_detail_context(
         "trend_views": trend_views,
         "clinical_notes": clinical_notes,
         "ai_observations": ai_observations,
+        "due_reminders": due_reminders,
+        "adherence_summary": adherence_summary,
+        "care_messages": care_messages,
         "llm_label": llm_label,
         "active_protocol": active_protocol,
         "module_labels": MODULE_LABELS,
@@ -654,6 +669,14 @@ def patient_portal(
         if profile
         else []
     )
+    due_reminders = (
+        get_due_reminders_for_patient(clinical_db, profile.patient_ref_id) if profile else []
+    )
+    adherence_summary = (
+        compute_adherence_summary(clinical_db, profile.patient_ref_id) if profile else None
+    )
+    care_messages = list_care_messages(clinical_db, profile.patient_ref_id) if profile else []
+    unread_notifications = list_unread_notifications(clinical_db, patient_user.id)
     retain_raw_audio = (
         has_patient_self_consent(
             clinical_db, profile.patient_ref_id, ConsentScope.RETAIN_RAW_AUDIO
@@ -691,6 +714,10 @@ def patient_portal(
             "recent_sessions": recent_sessions,
             "trend_views": trend_views,
             "shared_notes": shared_notes,
+            "due_reminders": due_reminders,
+            "adherence_summary": adherence_summary,
+            "care_messages": care_messages,
+            "unread_notifications": unread_notifications,
             "retain_raw_audio": retain_raw_audio,
             "module_labels": MODULE_LABELS,
             "scope_labels": CONSENT_SCOPE_LABELS,
@@ -765,8 +792,16 @@ def caregiver_portal(
         can_assist = has_consent(
             clinical_db, ref_id, caregiver.id, ConsentScope.ASSIST_ASSESSMENTS
         )
+        can_view_meds = has_consent(
+            clinical_db, ref_id, caregiver.id, ConsentScope.VIEW_MED_REMINDERS
+        )
+        can_message = has_consent(
+            clinical_db, ref_id, caregiver.id, ConsentScope.MESSAGE_DOCTOR
+        )
         latest_stage = get_latest_stage(clinical_db, ref_id) if can_view_stage else None
         assignments = list_patient_assignments(clinical_db, ref_id) if can_assist else []
+        due_reminders = get_due_reminders_for_patient(clinical_db, ref_id) if can_view_meds else []
+        care_messages = list_care_messages(clinical_db, ref_id) if can_message else []
         trend_views = (
             build_patient_trend_views(
                 clinical_db,
@@ -790,8 +825,12 @@ def caregiver_portal(
                 "can_view_stage": can_view_stage,
                 "can_view_progress": can_view_progress,
                 "can_assist_assessments": can_assist,
+                "can_view_meds": can_view_meds,
+                "can_message": can_message,
                 "latest_stage": latest_stage,
                 "assignments": assignments,
+                "due_reminders": due_reminders,
+                "care_messages": care_messages,
                 "trend_views": trend_views,
                 "shared_notes": shared_notes,
             }
@@ -803,6 +842,7 @@ def caregiver_portal(
         context={
             "current_user": caregiver,
             "linked_patients": linked_patients,
+            "unread_notifications": list_unread_notifications(clinical_db, caregiver.id),
             "module_labels": MODULE_LABELS,
             "scope_labels": CONSENT_SCOPE_LABELS,
         },

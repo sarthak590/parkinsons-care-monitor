@@ -12,6 +12,25 @@
   </p>
 </header>
 
+{% if unread_notifications %}
+<section class="card" style="margin-bottom: 1.5rem;">
+  <h2>Unread Notifications ({{ unread_notifications | length }})</h2>
+  <ul class="perm-list">
+    {% for n in unread_notifications %}
+      <li class="assignment-row">
+        <div>
+          <strong>{{ n.title }}</strong><br />
+          <span class="subtle">{{ n.body }}</span>
+        </div>
+        <form method="post" action="/coordination/notifications/{{ n.id }}/read" class="inline-form">
+          <button type="submit" class="btn btn-secondary btn-sm">Mark Read</button>
+        </form>
+      </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
 <section class="role-grid">
   <article class="card">
     <h2>Your Care Profile</h2>
@@ -131,6 +150,121 @@
       {% endfor %}
     </tbody>
   </table>
+</section>
+{% endif %}
+
+<section class="portal-split section-gap">
+  <div class="card">
+    <h2>Today's Medication Reminders</h2>
+    <p class="lead-small">
+      Tap a button below to log your reminder (for your personal record and doctor review).
+    </p>
+    {% if due_reminders %}
+      <ul class="perm-list">
+        {% for item in due_reminders %}
+          <li class="assignment-row">
+            <div>
+              <strong><code>{{ item.schedule.scheduled_time_local }}</code> &mdash; {{ item.schedule.medication_label }}</strong>
+              {% if item.schedule.dose_note %}
+                <br /><span class="subtle">{{ item.schedule.dose_note }}</span>
+              {% endif %}
+              <br />
+              {% if item.today_log %}
+                <span class="pill-granted">Logged today: {{ item.today_log.status }}</span>
+              {% else %}
+                <span class="pill-draft">Due today</span>
+              {% endif %}
+            </div>
+            <div class="tap-controls">
+              <form method="post" action="/coordination/medications/{{ item.schedule.id }}/log" class="inline-form">
+                <input type="hidden" name="adherence_status" value="taken" />
+                <button type="submit" class="btn btn-primary btn-sm">Taken</button>
+              </form>
+              <form method="post" action="/coordination/medications/{{ item.schedule.id }}/log" class="inline-form">
+                <input type="hidden" name="adherence_status" value="delayed" />
+                <button type="submit" class="btn btn-secondary btn-sm">Delayed</button>
+              </form>
+              <form method="post" action="/coordination/medications/{{ item.schedule.id }}/log" class="inline-form">
+                <input type="hidden" name="adherence_status" value="skipped" />
+                <button type="submit" class="btn btn-danger btn-sm">Skipped</button>
+              </form>
+            </div>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p>No medication reminders set up yet.</p>
+    {% endif %}
+  </div>
+
+  {% if profile %}
+  <div class="card">
+    <h2>Add a Personal Reminder</h2>
+    <p class="lead-small">
+      Add reminders matching your doctor's prescribed schedule (reminder only).
+    </p>
+    <form
+      method="post"
+      action="/coordination/patients/{{ profile.patient_ref_id }}/medications"
+      class="stack-form"
+    >
+      <label class="field">
+        <span>Reminder Name *</span>
+        <input type="text" name="medication_label" required placeholder="e.g., Evening Dose" />
+      </label>
+      <label class="field">
+        <span>Daily Time (24h HH:MM) *</span>
+        <input type="text" name="scheduled_time_local" required placeholder="e.g., 20:00" pattern="([01][0-9]|2[0-3]):[0-5][0-9]" />
+      </label>
+      <label class="field">
+        <span>Optional Note</span>
+        <input type="text" name="dose_note" placeholder="e.g., With a glass of water" />
+      </label>
+      <button type="submit" class="btn btn-secondary btn-block">Save Reminder</button>
+    </form>
+  </div>
+  {% endif %}
+</section>
+
+{% if profile %}
+<section class="portal-split section-gap">
+  <div class="card">
+    <h2>Messages With Your Care Team</h2>
+    {% if care_messages %}
+      <ul class="perm-list">
+        {% for item in care_messages %}
+          <li class="note-item">
+            <div class="note-header">
+              <strong>{{ item.sender_name }}</strong>
+              <span class="role-pill">{{ item.message.sender_role }}</span>
+              <span class="subtle">{{ item.message.created_at.strftime("%Y-%m-%d %H:%M UTC") }}</span>
+            </div>
+            <p class="note-body">{{ item.message.body }}</p>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p>No messages yet.</p>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <h2>Send an Update to Your Doctor</h2>
+    <p class="lead-small">
+      Not for emergencies. For urgent symptoms, contact your doctor or emergency services directly.
+    </p>
+    <form
+      method="post"
+      action="/coordination/patients/{{ profile.patient_ref_id }}/messages"
+      class="stack-form"
+    >
+      <label class="field">
+        <span>Your Update or Question *</span>
+        <textarea name="body" rows="3" required placeholder="Share how you're feeling or questions for your next visit..."></textarea>
+      </label>
+      <button type="submit" class="btn btn-primary btn-block">Send Message</button>
+    </form>
+  </div>
 </section>
 {% endif %}
 

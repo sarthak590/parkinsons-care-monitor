@@ -19,6 +19,28 @@
   <div class="success-box" role="status">{{ success_message }}</div>
 {% endif %}
 
+{% if unread_notifications %}
+<section class="card" style="margin-bottom: 1.5rem;">
+  <h2>Unread Notifications ({{ unread_notifications | length }})</h2>
+  <ul class="perm-list">
+    {% for n in unread_notifications %}
+      <li class="assignment-row">
+        <div>
+          <strong>{{ n.title }}</strong><br />
+          <span class="subtle">{{ n.body }}</span>
+        </div>
+        <div class="tap-controls">
+          <a class="btn btn-secondary btn-sm" href="/doctor/patients/{{ n.patient_ref_id }}">Open Patient</a>
+          <form method="post" action="/coordination/notifications/{{ n.id }}/read" class="inline-form">
+            <button type="submit" class="btn btn-secondary btn-sm">Mark Read</button>
+          </form>
+        </div>
+      </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
 <section class="portal-split">
   <div class="card">
     <h2>Your Assigned Patients ({{ patients | length }})</h2>

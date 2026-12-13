@@ -392,3 +392,93 @@ class AIObservation(ClinicalBase):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, index=True
     )
+
+
+class MedicationAdherenceStatus(StrEnum):
+    TAKEN = "taken"
+    DELAYED = "delayed"
+    SKIPPED = "skipped"
+
+
+class MedicationSchedule(ClinicalBase):
+    """Human-entered medication reminder schedule (NEVER created/modified by AI agents)."""
+
+    __tablename__ = "medication_schedules"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    patient_ref_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("patient_profiles.patient_ref_id"), index=True, nullable=False
+    )
+    medication_label: Mapped[str] = mapped_column(String(140), nullable=False)
+    dose_note: Mapped[str] = mapped_column(String(240), default="", nullable=False)
+    scheduled_time_local: Mapped[str] = mapped_column(String(10), nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, index=True, nullable=False)
+    created_by_user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id"), nullable=False
+    )
+    created_by_role: Mapped[str] = mapped_column(String(20), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class MedicationLog(ClinicalBase):
+    """Append-only adherence log recording taken/delayed/skipped medication reminders."""
+
+    __tablename__ = "medication_logs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    schedule_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("medication_schedules.id"), index=True, nullable=False
+    )
+    patient_ref_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("patient_profiles.patient_ref_id"), index=True, nullable=False
+    )
+    status: Mapped[str] = mapped_column(String(20), index=True, nullable=False)
+    logged_by_user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id"), nullable=False
+    )
+    logged_by_role: Mapped[str] = mapped_column(String(20), nullable=False)
+    notes: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    logged_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, index=True
+    )
+
+
+class CareMessage(ClinicalBase):
+    """Append-only Doctor-Patient-Caregiver communication message."""
+
+    __tablename__ = "care_messages"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    patient_ref_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("patient_profiles.patient_ref_id"), index=True, nullable=False
+    )
+    sender_user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id"), nullable=False
+    )
+    sender_role: Mapped[str] = mapped_column(String(20), nullable=False)
+    message_type: Mapped[str] = mapped_column(String(40), nullable=False)
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, index=True
+    )
+
+
+class Notification(ClinicalBase):
+    """In-app notification for doctors, patients, and consented caregivers."""
+
+    __tablename__ = "notifications"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    recipient_user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id"), index=True, nullable=False
+    )
+    patient_ref_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("patient_profiles.patient_ref_id"), index=True, nullable=False
+    )
+    category: Mapped[str] = mapped_column(String(40), nullable=False)
+    title: Mapped[str] = mapped_column(String(160), nullable=False)
+    body: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    is_read: Mapped[bool] = mapped_column(Boolean, default=False, index=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, index=True
+    )

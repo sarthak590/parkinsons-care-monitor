@@ -18,6 +18,7 @@ from pcm_app.assessments.service import purge_expired_raw_media
 from pcm_app.clinical.planner import ensure_default_draft_protocol
 from pcm_app.clinical.routes import router as portals_router
 from pcm_app.config import Settings, get_settings
+from pcm_app.coordination.routes import router as coordination_router
 from pcm_app.core.database import DatabaseManager
 from pcm_app.core.models import User, UserRole
 from pcm_app.core.security import (
@@ -128,6 +129,7 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
     templates = Jinja2Templates(directory=TEMPLATES_DIR)
     app.include_router(portals_router)
     app.include_router(assessments_router)
+    app.include_router(coordination_router)
 
     def get_clinical_db() -> Session:
         yield from db_manager.get_clinical_session()

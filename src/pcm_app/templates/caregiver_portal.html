@@ -12,6 +12,25 @@
   </p>
 </header>
 
+{% if unread_notifications %}
+<section class="card" style="margin-bottom: 1.5rem;">
+  <h2>Unread Notifications ({{ unread_notifications | length }})</h2>
+  <ul class="perm-list">
+    {% for n in unread_notifications %}
+      <li class="assignment-row">
+        <div>
+          <strong>{{ n.title }}</strong><br />
+          <span class="subtle">{{ n.body }}</span>
+        </div>
+        <form method="post" action="/coordination/notifications/{{ n.id }}/read" class="inline-form">
+          <button type="submit" class="btn btn-secondary btn-sm">Mark Read</button>
+        </form>
+      </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
 {% if linked_patients %}
   {% for item in linked_patients %}
   <section class="card section-gap">
@@ -89,6 +108,79 @@
         {% else %}
           <p class="pill-locked">
             Restricted &mdash; requires patient consent (<code>view_progress</code>)
+          </p>
+        {% endif %}
+      </article>
+
+      <article class="sub-card">
+        <h3>Medication Reminders</h3>
+        {% if item.can_view_meds %}
+          {% if item.due_reminders %}
+            <ul class="perm-list">
+              {% for rem in item.due_reminders %}
+                <li class="assignment-row">
+                  <div>
+                    <strong><code>{{ rem.schedule.scheduled_time_local }}</code> &mdash; {{ rem.schedule.medication_label }}</strong><br />
+                    {% if rem.today_log %}
+                      <span class="pill-granted">Logged today: {{ rem.today_log.status }}</span>
+                    {% else %}
+                      <span class="pill-draft">Due today</span>
+                    {% endif %}
+                  </div>
+                  <div class="tap-controls">
+                    <form method="post" action="/coordination/medications/{{ rem.schedule.id }}/log" class="inline-form">
+                      <input type="hidden" name="adherence_status" value="taken" />
+                      <button type="submit" class="btn btn-secondary btn-sm">Log Taken</button>
+                    </form>
+                    <form method="post" action="/coordination/medications/{{ rem.schedule.id }}/log" class="inline-form">
+                      <input type="hidden" name="adherence_status" value="skipped" />
+                      <button type="submit" class="btn btn-danger btn-sm">Skipped</button>
+                    </form>
+                  </div>
+                </li>
+              {% endfor %}
+            </ul>
+          {% else %}
+            <p class="subtle">No active medication reminders scheduled yet.</p>
+          {% endif %}
+        {% else %}
+          <p class="pill-locked">
+            Restricted &mdash; requires patient consent (<code>view_med_reminders</code>)
+          </p>
+        {% endif %}
+      </article>
+
+      <article class="sub-card">
+        <h3>Doctor Messages &amp; Observations</h3>
+        {% if item.can_message %}
+          <form
+            method="post"
+            action="/coordination/patients/{{ item.patient_ref_id }}/messages"
+            class="stack-form"
+            style="margin-bottom: 0.75rem;"
+          >
+            <label class="field">
+              <span>Share an Observation With the Doctor *</span>
+              <textarea name="body" rows="2" required placeholder="e.g., Noticed slower afternoon walking before 14:00 dose..."></textarea>
+            </label>
+            <button type="submit" class="btn btn-primary btn-sm">Send Observation</button>
+          </form>
+          {% if item.care_messages %}
+            <ul class="perm-list">
+              {% for msg_item in item.care_messages[:5] %}
+                <li class="note-item">
+                  <strong>{{ msg_item.sender_name }}</strong>
+                  <span class="subtle">({{ msg_item.message.created_at.strftime("%Y-%m-%d %H:%M") }}):</span>
+                  {{ msg_item.message.body }}
+                </li>
+              {% endfor %}
+            </ul>
+          {% else %}
+            <p class="subtle">No messages yet.</p>
+          {% endif %}
+        {% else %}
+          <p class="pill-locked">
+            Restricted &mdash; requires patient consent (<code>message_doctor</code>)
           </p>
         {% endif %}
       </article>
