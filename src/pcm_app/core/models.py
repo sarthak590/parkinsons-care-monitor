@@ -293,3 +293,64 @@ class DerivedMeasurement(ClinicalBase):
     recorded_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, index=True
     )
+
+
+class PatientBaseline(ClinicalBase):
+    """Per-patient personal baseline computed from early valid sessions (no global cutoffs)."""
+
+    __tablename__ = "patient_baselines"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    patient_ref_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("patient_profiles.patient_ref_id"), index=True, nullable=False
+    )
+    module_id: Mapped[str] = mapped_column(String(50), index=True, nullable=False)
+    metric_name: Mapped[str] = mapped_column(String(80), index=True, nullable=False)
+    unit: Mapped[str] = mapped_column(String(30), nullable=False)
+    baseline_median: Mapped[float] = mapped_column(Float, nullable=False)
+    baseline_iqr: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    sample_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    computed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class ClinicalNote(ClinicalBase):
+    """Append-only doctor-authored clinical notes (strictly separated from AI outputs)."""
+
+    __tablename__ = "clinical_notes"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    patient_ref_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("patient_profiles.patient_ref_id"), index=True, nullable=False
+    )
+    author_doctor_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id"), nullable=False
+    )
+    source_type: Mapped[str] = mapped_column(
+        String(30), default="clinician_authored", nullable=False
+    )
+    note_text: Mapped[str] = mapped_column(Text, nullable=False)
+    share_with_patient: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, index=True
+    )
+
+
+class RawMediaRecord(ClinicalBase):
+    """Tracks optional consented raw media blobs with strict automatic TTL expiration."""
+
+    __tablename__ = "raw_media_records"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    session_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("assessment_sessions.id"), index=True, nullable=False
+    )
+    patient_ref_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("patient_profiles.patient_ref_id"), index=True, nullable=False
+    )
+    file_path: Mapped[str] = mapped_column(String(300), nullable=False)
+    mime_type: Mapped[str] = mapped_column(String(60), default="audio/wav", nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), index=True, nullable=False
+    )
+    purged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)

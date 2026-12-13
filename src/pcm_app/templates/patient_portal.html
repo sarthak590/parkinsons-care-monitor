@@ -52,6 +52,42 @@
   </article>
 </section>
 
+{% if shared_notes %}
+<section class="card section-gap">
+  <h2>Instructions &amp; Notes from Your Doctor</h2>
+  <p class="lead-small">Written and explicitly shared with you by your doctor.</p>
+  <ul class="perm-list">
+    {% for note in shared_notes %}
+      <li class="note-item">
+        <div class="note-header">
+          <span class="pill-granted">From Your Doctor</span>
+          <span class="subtle">{{ note.created_at.strftime("%Y-%m-%d %H:%M UTC") }}</span>
+        </div>
+        <p class="note-body">{{ note.note_text }}</p>
+      </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+{% if trend_views %}
+<section class="card section-gap">
+  <h2>Your Progress Summary</h2>
+  <p class="lead-small">
+    A simple view of your recorded activity over time. Your doctor reviews these trends
+    with you during appointments (monitoring only, not diagnostic).
+  </p>
+  <div class="trend-grid">
+    {% for tv in trend_views %}
+      <article class="trend-card">
+        <div class="trend-svg-wrap">{{ tv.svg_markup | safe }}</div>
+        <p class="trend-meta">{{ tv.descriptive_delta }}</p>
+      </article>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
 {% if recent_sessions %}
 <section class="card section-gap">
   <h2>Your Recent Completed Sessions</h2>
@@ -97,6 +133,36 @@
   </table>
 </section>
 {% endif %}
+
+<section class="card section-gap">
+  <h2>Biometric Voice Audio Privacy</h2>
+  <p class="lead-small">
+    Voice recordings are biometric data. By default, raw audio is <strong>deleted immediately</strong>
+    after extracting numerical metrics. You can opt in or opt out at any time; opting out
+    immediately deletes any previously stored audio files.
+  </p>
+  {% if profile %}
+    <div class="assignment-row">
+      <div>
+        <strong>Raw Audio Retention:</strong>
+        {% if retain_raw_audio %}
+          <span class="pill-draft">Temporary Opt-In Active (Auto-TTL)</span>
+        {% else %}
+          <span class="pill-granted">Delete Immediately (Default &amp; Most Private)</span>
+        {% endif %}
+      </div>
+      <form method="post" action="/patient/audio-privacy" class="inline-form">
+        <input type="hidden" name="patient_ref_id" value="{{ profile.patient_ref_id }}" />
+        <input type="hidden" name="enabled" value="{{ 'false' if retain_raw_audio else 'true' }}" />
+        {% if retain_raw_audio %}
+          <button type="submit" class="btn btn-danger btn-sm">Opt Out &amp; Purge Stored Audio</button>
+        {% else %}
+          <button type="submit" class="btn btn-secondary btn-sm">Allow Temporary Retention</button>
+        {% endif %}
+      </form>
+    </div>
+  {% endif %}
+</section>
 
 <section class="card section-gap">
   <h2>Caregiver Consent Controls</h2>

@@ -27,6 +27,7 @@ from pcm_app.clinical.service import (
     link_or_create_caregiver,
     record_disease_stage,
     set_caregiver_consent,
+    set_patient_raw_audio_consent,
 )
 from pcm_app.core.models import (
     AuditLog,
@@ -41,12 +42,18 @@ from pcm_app.core.permissions import (
     CONSENT_SCOPE_LABELS,
     get_active_consents,
     has_consent,
+    has_patient_self_consent,
     list_caregiver_patient_refs,
     list_doctor_patient_refs,
     require_doctor_for_patient,
     require_role,
 )
 from pcm_app.core.security import get_user_by_session_token
+from pcm_app.monitoring.service import (
+    add_clinical_note,
+    build_patient_trend_views,
+    list_clinical_notes,
+)
 
 TEMPLATES_DIR = Path(__file__).resolve().parents[1] / "templates"
 templates = Jinja2Templates(directory=TEMPLATES_DIR)
@@ -156,6 +163,8 @@ def _build_patient_detail_context(
     caregivers = _load_patient_caregivers(clinical_db, patient_ref_id)
     assignments = list_patient_assignments(clinical_db, patient_ref_id)
     recent_sessions = list_patient_sessions_with_metrics(clinical_db, patient_ref_id)
+    trend_views = build_patient_trend_views(clinical_db, patient_ref_id)
+    clinical_notes = list_clinical_notes(clinical_db, patient_ref_id, shared_only=False)
     active_protocol = get_active_approved_protocol(clinical_db)
     audit_logs = list(
         clinical_db.scalars(
@@ -173,6 +182,8 @@ def _build_patient_detail_context(
         "caregivers": caregivers,
         "assignments": assignments,
         "recent_sessions": recent_sessions,
+        "trend_views": trend_views,
+        "clinical_notes": clinical_notes,
         "active_protocol": active_protocol,
         "module_labels": MODULE_LABELS,
         "stages": HOEHN_AND_YAHR_STAGES,
@@ -415,6 +426,42 @@ def doctor_generate_plan(
     )
 
 
+@router.post("/doctor/patients/{patient_ref_id}/notes", response_class=HTMLResponse)
+def doctor_add_clinical_note(
+    request: Request,
+    patient_ref_id: str,
+    current_user: OptionalUser,
+    clinical_db: ClinicalDB,
+    pii_db: PiiDB,
+    note_text: Annotated[str, Form()],
+    share_with_patient: Annotated[str, Form()] = "",
+) -> HTMLResponse:
+    doctor = require_role(current_user, {UserRole.DOCTOR})
+    try:
+        add_clinical_note(
+            clinical_db,
+            doctor=doctor,
+            patient_ref_id=patient_ref_id,
+            note_text=note_text,
+            share_with_patient=share_with_patient.lower() == "true",
+        )
+    except ValueError as exc:
+        context = _build_patient_detail_context(
+            doctor, patient_ref_id, clinical_db, pii_db, error_message=str(exc)
+        )
+        return templates.TemplateResponse(
+            request=request,
+            name="doctor_patient_detail.html",
+            status_code=status.HTTP_400_BAD_REQUEST,
+            context=context,
+        )
+
+    return RedirectResponse(
+        url=f"/doctor/patients/{patient_ref_id}",
+        status_code=status.HTTP_303_SEE_OTHER,
+    )
+
+
 @router.post("/doctor/patients/{patient_ref_id}/caregivers", response_class=HTMLResponse)
 def doctor_link_caregiver(
     request: Request,
@@ -486,6 +533,30 @@ def patient_portal(
         if profile
         else []
     )
+    trend_views = (
+        build_patient_trend_views(
+            clinical_db,
+            profile.patient_ref_id,
+            metrics=[
+                ("tap_count", "Finger-Tapping Count (20s)"),
+                ("fatigue_score", "Daily Fatigue Rating (1–5)"),
+            ],
+        )
+        if profile
+        else []
+    )
+    shared_notes = (
+        list_clinical_notes(clinical_db, profile.patient_ref_id, shared_only=True, limit=8)
+        if profile
+        else []
+    )
+    retain_raw_audio = (
+        has_patient_self_consent(
+            clinical_db, profile.patient_ref_id, ConsentScope.RETAIN_RAW_AUDIO
+        )
+        if profile
+        else False
+    )
     audit_logs = (
         list(
             clinical_db.scalars(
@@ -514,11 +585,31 @@ def patient_portal(
             "caregivers": caregivers,
             "assignments": assignments,
             "recent_sessions": recent_sessions,
+            "trend_views": trend_views,
+            "shared_notes": shared_notes,
+            "retain_raw_audio": retain_raw_audio,
             "module_labels": MODULE_LABELS,
             "scope_labels": CONSENT_SCOPE_LABELS,
             "audit_logs": audit_logs,
         },
     )
+
+
+@router.post("/patient/audio-privacy")
+def patient_update_audio_privacy(
+    current_user: OptionalUser,
+    clinical_db: ClinicalDB,
+    patient_ref_id: Annotated[str, Form()],
+    enabled: Annotated[str, Form()],
+) -> RedirectResponse:
+    patient_user = require_role(current_user, {UserRole.PATIENT})
+    set_patient_raw_audio_consent(
+        clinical_db,
+        patient_user=patient_user,
+        patient_ref_id=patient_ref_id,
+        enabled=enabled.lower() == "true",
+    )
+    return RedirectResponse(url="/patient", status_code=status.HTTP_303_SEE_OTHER)
 
 
 @router.post("/patient/consents")
@@ -564,11 +655,28 @@ def caregiver_portal(
         pii = pii_db.get(PatientPII, ref_id)
         active_scopes = get_active_consents(clinical_db, ref_id, caregiver.id)
         can_view_stage = has_consent(clinical_db, ref_id, caregiver.id, ConsentScope.VIEW_STAGE)
+        can_view_progress = has_consent(
+            clinical_db, ref_id, caregiver.id, ConsentScope.VIEW_PROGRESS
+        )
         can_assist = has_consent(
             clinical_db, ref_id, caregiver.id, ConsentScope.ASSIST_ASSESSMENTS
         )
         latest_stage = get_latest_stage(clinical_db, ref_id) if can_view_stage else None
         assignments = list_patient_assignments(clinical_db, ref_id) if can_assist else []
+        trend_views = (
+            build_patient_trend_views(
+                clinical_db,
+                ref_id,
+                metrics=[("tap_count", "Finger-Tapping Count (20s)")],
+            )
+            if can_view_progress
+            else []
+        )
+        shared_notes = (
+            list_clinical_notes(clinical_db, ref_id, shared_only=True, limit=6)
+            if can_view_progress
+            else []
+        )
         linked_patients.append(
             {
                 "patient_ref_id": ref_id,
@@ -576,9 +684,12 @@ def caregiver_portal(
                 "doctor_name": _get_assigned_doctor_name(clinical_db, ref_id),
                 "active_scopes": active_scopes,
                 "can_view_stage": can_view_stage,
+                "can_view_progress": can_view_progress,
                 "can_assist_assessments": can_assist,
                 "latest_stage": latest_stage,
                 "assignments": assignments,
+                "trend_views": trend_views,
+                "shared_notes": shared_notes,
             }
         )
 

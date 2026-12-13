@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from pcm_app import __version__
 from pcm_app.assessments.routes import router as assessments_router
+from pcm_app.assessments.service import purge_expired_raw_media
 from pcm_app.clinical.planner import ensure_default_draft_protocol
 from pcm_app.clinical.routes import router as portals_router
 from pcm_app.config import Settings, get_settings
@@ -102,11 +103,12 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         db_manager.init_tables()
-        if settings.app_env == "development" and settings.seed_demo_data:
-            with db_manager.ClinicalSessionLocal() as clin_db:
+        with db_manager.ClinicalSessionLocal() as clin_db:
+            if settings.app_env == "development" and settings.seed_demo_data:
                 with db_manager.PiiSessionLocal() as pii_db:
                     seed_demo_accounts(clin_db, pii_db)
                 ensure_default_draft_protocol(clin_db)
+            purge_expired_raw_media(clin_db)
         yield
         db_manager.dispose()
 

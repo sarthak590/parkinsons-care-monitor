@@ -157,6 +157,81 @@
 </section>
 
 <section class="card section-gap">
+  <h2>Longitudinal Trends &amp; Personal Baselines</h2>
+  <p class="lead-small">
+    Charts compare this patient strictly against <strong>their own early valid sessions</strong>
+    (no population cutoffs or clinical risk scores). Hover over points for timestamps and
+    medication <code>ON/OFF</code> state.
+  </p>
+  <div class="trend-grid">
+    {% for tv in trend_views %}
+      <article class="trend-card">
+        <div class="trend-svg-wrap">{{ tv.svg_markup | safe }}</div>
+        <p class="trend-meta">
+          <strong>{{ tv.descriptive_delta }}</strong>
+          {% if tv.baseline_sample_count %}
+            <br /><span class="subtle">Personal baseline from first {{ tv.baseline_sample_count }} valid session(s).</span>
+          {% endif %}
+        </p>
+        {% if tv.device_changed %}
+          <p class="pill-draft">Device/browser change detected across sessions — interpret shifts cautiously.</p>
+        {% endif %}
+      </article>
+    {% endfor %}
+  </div>
+</section>
+
+<section class="portal-split section-gap">
+  <div class="card">
+    <h2>Clinician Notes &amp; Care Instructions</h2>
+    <p class="lead-small">
+      All entries here are <strong>Clinician Authored</strong> (strictly separate from any
+      AI-generated drafts introduced in Milestone 4).
+    </p>
+    {% if clinical_notes %}
+      <ul class="perm-list">
+        {% for note in clinical_notes %}
+          <li class="note-item">
+            <div class="note-header">
+              <span class="pill-granted">Clinician Authored</span>
+              {% if note.share_with_patient %}
+                <span class="role-pill">Shared with Patient</span>
+              {% else %}
+                <span class="pill-locked">Doctor Private</span>
+              {% endif %}
+              <span class="subtle">{{ note.created_at.strftime("%Y-%m-%d %H:%M UTC") }}</span>
+            </div>
+            <p class="note-body">{{ note.note_text }}</p>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p>No clinical notes recorded yet.</p>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <h2>Add Clinical Note / Patient Instruction</h2>
+    <form method="post" action="/doctor/patients/{{ profile.patient_ref_id }}/notes" class="stack-form">
+      <label class="field">
+        <span>Clinical Observation or Care Instruction *</span>
+        <textarea name="note_text" rows="4" required placeholder="Enter clinician observation or care instruction..."></textarea>
+      </label>
+
+      <label class="checkbox-field">
+        <input type="checkbox" name="share_with_patient" value="true" />
+        <span>
+          Share this instruction with the patient (and caregivers who have
+          <code>view_progress</code> consent). Leave unchecked for private doctor notes.
+        </span>
+      </label>
+
+      <button type="submit" class="btn btn-primary btn-block">Save Signed Clinical Note</button>
+    </form>
+  </div>
+</section>
+
+<section class="card section-gap">
   <h2>Recent Assessment Sessions &amp; Derived Measurements</h2>
   <p class="lead-small">
     Objective timestamped metrics extracted from consumer-device sessions (monitoring data

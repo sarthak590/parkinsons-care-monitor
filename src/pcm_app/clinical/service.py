@@ -315,3 +315,78 @@ def set_caregiver_consent(
             resource_id=patient_ref_id,
             detail=f"Revoked '{scope}' from caregiver user_id={caregiver_user_id}.",
         )
+
+
+def set_patient_raw_audio_consent(
+    clinical_db: Session,
+    *,
+    patient_user: User,
+    patient_ref_id: str,
+    enabled: bool,
+) -> int:
+    """Allow a patient to opt in/out of ephemeral raw audio retention (OFF by default).
+
+    When turned OFF, any previously retained raw audio files are immediately purged.
+    Returns the number of raw audio files purged.
+    """
+    from pcm_app.assessments.service import purge_patient_raw_media
+    from pcm_app.core.models import ConsentScope
+    from pcm_app.core.permissions import is_patient_owner
+
+    require_role(patient_user, {UserRole.PATIENT})
+    if not is_patient_owner(clinical_db, patient_user.id, patient_ref_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You can only manage your own biometric audio preferences.",
+        )
+
+    active_grants = list(
+        clinical_db.scalars(
+            select(ConsentGrant).where(
+                ConsentGrant.patient_ref_id == patient_ref_id,
+                ConsentGrant.grantee_user_id == patient_user.id,
+                ConsentGrant.scope == ConsentScope.RETAIN_RAW_AUDIO,
+                ConsentGrant.revoked_at.is_(None),
+            )
+        )
+    )
+
+    if enabled:
+        if not active_grants:
+            clinical_db.add(
+                ConsentGrant(
+                    patient_ref_id=patient_ref_id,
+                    grantee_user_id=patient_user.id,
+                    scope=ConsentScope.RETAIN_RAW_AUDIO,
+                    granted_by_user_id=patient_user.id,
+                )
+            )
+            clinical_db.commit()
+            write_audit_log(
+                clinical_db,
+                actor_user_id=patient_user.id,
+                actor_role=patient_user.role,
+                action="consent_granted",
+                resource_type="consent_grant",
+                resource_id=patient_ref_id,
+                detail="Patient opted into ephemeral raw audio retention (TTL-limited).",
+            )
+        return 0
+
+    now = utc_now()
+    for grant in active_grants:
+        grant.revoked_at = now
+    if active_grants:
+        clinical_db.commit()
+        write_audit_log(
+            clinical_db,
+            actor_user_id=patient_user.id,
+            actor_role=patient_user.role,
+            action="consent_revoked",
+            resource_type="consent_grant",
+            resource_id=patient_ref_id,
+            detail="Patient opted out of raw audio retention; purging any stored audio.",
+        )
+    return purge_patient_raw_media(
+        clinical_db, patient_ref_id=patient_ref_id, actor=patient_user
+    )

@@ -99,6 +99,14 @@ def has_consent(db: Session, patient_ref_id: str, grantee_user_id: str, scope: s
     return scope in get_active_consents(db, patient_ref_id, grantee_user_id)
 
 
+def has_patient_self_consent(db: Session, patient_ref_id: str, scope: str) -> bool:
+    """Return True if the patient has an active self-consent (e.g. `retain_raw_audio`)."""
+    profile = db.get(PatientProfile, patient_ref_id)
+    if profile is None or profile.user_id is None:
+        return False
+    return scope in get_active_consents(db, patient_ref_id, profile.user_id)
+
+
 def require_doctor_for_patient(db: Session, user: User, patient_ref_id: str) -> None:
     """Verify user is a doctor actively assigned to `patient_ref_id`."""
     require_role(user, {UserRole.DOCTOR})

@@ -1,0 +1,188 @@
+{% extends "base.html" %}
+
+{% block title %}{{ module_label }} — Assessment{% endblock %}
+
+{% block content %}
+<p><a class="nav-link" href="{{ return_url }}">&larr; Back to Portal</a></p>
+
+<header class="hero">
+  <span class="badge">Assessment Module 2 &mdash; Consumer Microphone Task</span>
+  <h1>{{ module_label }}</h1>
+  <p class="lead">
+    Sit in a quiet room holding your phone or laptop about 15–20 cm from your mouth.
+    Take a comfortable breath and say a steady <strong>&ldquo;Aaaah&rdquo;</strong>
+    for about <strong>5 seconds</strong>.
+  </p>
+</header>
+
+{% if is_caregiver_assisted %}
+  <div class="success-box">
+    Caregiver-Assisted Mode: Helping setup/record will be logged as assisted by
+    <strong>{{ current_user.display_name }}</strong>.
+  </div>
+{% endif %}
+
+<div class="safety-banner">
+  <h2>Biometric Voice Privacy</h2>
+  {% if retain_raw_audio %}
+    <p>
+      Your account currently has <strong>Temporary Raw Audio Retention</strong> enabled.
+      Your recording will be automatically deleted after the configured retention window,
+      and you can opt out &amp; purge anytime from your Patient Portal.
+    </p>
+  {% else %}
+    <p>
+      <strong>Privacy-by-Default Active:</strong> Your raw voice audio is analyzed in
+      memory and <strong>deleted immediately</strong>. Only numerical acoustic metrics
+      (pitch, jitter, shimmer, loudness) are stored in <code>clinical.db</code>.
+    </p>
+  {% endif %}
+</div>
+
+{% if error_message %}
+  <div class="error-box" role="alert">{{ error_message }}</div>
+{% endif %}
+
+<section class="card">
+  <form
+    id="voice-form"
+    method="post"
+    action="/assessments/{{ assignment.id }}/voice"
+    enctype="multipart/form-data"
+    class="stack-form"
+  >
+    <label class="field">
+      <span>Step 1: Current Medication State *</span>
+      <select name="medication_state" required>
+        {% for key, label in medication_states %}
+          <option value="{{ key }}">{{ label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+
+    <div class="sub-card">
+      <h3>Step 2: Record Using Your Browser Microphone (5 Seconds)</h3>
+      <p class="lead-small">
+        Click <strong>Start 5-Second Recording</strong>, say a steady &ldquo;Aaaah&rdquo;,
+        and wait for the countdown to finish.
+      </p>
+      <div class="tap-controls">
+        <button type="button" id="rec-btn" class="btn btn-primary">
+          Start 5-Second Recording
+        </button>
+        <span id="rec-status" class="subtle" style="align-self: center;">Ready to record</span>
+      </div>
+    </div>
+
+    <label class="field">
+      <span>Recorded or Uploaded 16-bit WAV Audio *</span>
+      <input
+        id="audio-file-input"
+        type="file"
+        name="audio_file"
+        accept=".wav,audio/wav"
+        required
+      />
+      <span class="subtle">
+        Recording above fills this automatically, or you can upload a 16-bit PCM
+        <code>.wav</code> clip directly.
+      </span>
+    </label>
+
+    <label class="field">
+      <span>Optional Note (e.g., quiet room vs. mild background noise)</span>
+      <input type="text" name="notes" placeholder="e.g., Quiet bedroom, seated" />
+    </label>
+
+    <button type="submit" class="btn btn-primary btn-block">
+      Extract Voice Metrics &amp; Save
+    </button>
+  </form>
+</section>
+
+<script>
+  (function () {
+    const recBtn = document.getElementById("rec-btn");
+    const recStatus = document.getElementById("rec-status");
+    const fileInput = document.getElementById("audio-file-input");
+
+    function encodeWav(samples, sampleRate) {
+      const buffer = new ArrayBuffer(44 + samples.length * 2);
+      const view = new DataView(buffer);
+      function writeStr(offset, str) {
+        for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
+      }
+      writeStr(0, "RIFF");
+      view.setUint32(4, 36 + samples.length * 2, true);
+      writeStr(8, "WAVE");
+      writeStr(12, "fmt ");
+      view.setUint32(16, 16, true);
+      view.setUint16(20, 1, true);
+      view.setUint16(22, 1, true);
+      view.setUint32(24, sampleRate, true);
+      view.setUint32(28, sampleRate * 2, true);
+      view.setUint16(32, 2, true);
+      view.setUint16(34, 16, true);
+      writeStr(36, "data");
+      view.setUint32(40, samples.length * 2, true);
+      let offset = 44;
+      for (let i = 0; i < samples.length; i++) {
+        const s = Math.max(-1, Math.min(1, samples[i]));
+        view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+        offset += 2;
+      }
+      return new Blob([view], { type: "audio/wav" });
+    }
+
+    recBtn.addEventListener("click", async function () {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        recStatus.textContent = "Microphone unavailable — please upload a .wav file below.";
+        return;
+      }
+      try {
+        recBtn.disabled = true;
+        recStatus.textContent = "Listening... say a steady 'Aaaah' for 5 seconds";
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        const ctx = new AudioCtx();
+        const source = ctx.createMediaStreamSource(stream);
+        const processor = ctx.createScriptProcessor(4096, 1, 1);
+        const chunks = [];
+
+        processor.onaudioprocess = function (e) {
+          chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+        };
+        source.connect(processor);
+        processor.connect(ctx.destination);
+
+        setTimeout(function () {
+          processor.disconnect();
+          source.disconnect();
+          stream.getTracks().forEach((t) => t.stop());
+
+          const totalLen = chunks.reduce((sum, c) => sum + c.length, 0);
+          const merged = new Float32Array(totalLen);
+          let pos = 0;
+          for (const c of chunks) {
+            merged.set(c, pos);
+            pos += c.length;
+          }
+          const wavBlob = encodeWav(merged, ctx.sampleRate);
+          ctx.close();
+
+          const dt = new DataTransfer();
+          dt.items.add(new File([wavBlob], "phonation.wav", { type: "audio/wav" }));
+          fileInput.files = dt.files;
+
+          recBtn.disabled = false;
+          recBtn.textContent = "Re-Record (5 Seconds)";
+          recStatus.textContent = "5-second WAV ready — click 'Extract Voice Metrics & Save' below.";
+        }, 5000);
+      } catch (err) {
+        recBtn.disabled = false;
+        recStatus.textContent = "Microphone permission denied — you can upload a .wav file below.";
+      }
+    });
+  })();
+</script>
+{% endblock %}

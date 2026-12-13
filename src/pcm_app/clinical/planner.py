@@ -33,7 +33,7 @@ from pcm_app.core.security import write_audit_log
 MODULE_LABELS: dict[str, str] = {
     "daily_checkin": "Daily Medication & Symptom Check-In",
     "finger_tapping": "Touchscreen Finger-Tapping (20s Seated)",
-    "voice_phonation": "Sustained Voice Phonation (Milestone 3)",
+    "voice_phonation": "Sustained Voice Phonation (5s Seated)",
     "spiral_drawing": "Touchscreen Spiral Drawing (Future)",
 }
 
@@ -72,6 +72,7 @@ DEFAULT_DRAFT_PROTOCOL_RULES = ProtocolRulesDocument(
             allowed_modules=[
                 ModuleRule(module_id="daily_checkin", frequency_per_week=3),
                 ModuleRule(module_id="finger_tapping", frequency_per_week=2),
+                ModuleRule(module_id="voice_phonation", frequency_per_week=2),
             ],
             safety_exclusions=[
                 "Seated consumer-device tasks only; no unsupervised balance tests."
@@ -84,6 +85,7 @@ DEFAULT_DRAFT_PROTOCOL_RULES = ProtocolRulesDocument(
             allowed_modules=[
                 ModuleRule(module_id="daily_checkin", frequency_per_week=3),
                 ModuleRule(module_id="finger_tapping", frequency_per_week=2),
+                ModuleRule(module_id="voice_phonation", frequency_per_week=2),
             ],
             safety_exclusions=[
                 "Seated consumer-device tasks only; no unsupervised balance tests."
@@ -96,6 +98,7 @@ DEFAULT_DRAFT_PROTOCOL_RULES = ProtocolRulesDocument(
             allowed_modules=[
                 ModuleRule(module_id="daily_checkin", frequency_per_week=3),
                 ModuleRule(module_id="finger_tapping", frequency_per_week=2),
+                ModuleRule(module_id="voice_phonation", frequency_per_week=2),
             ],
             safety_exclusions=[
                 "Seated tasks only; prompt for medication ON/OFF state every session."
@@ -108,6 +111,7 @@ DEFAULT_DRAFT_PROTOCOL_RULES = ProtocolRulesDocument(
             allowed_modules=[
                 ModuleRule(module_id="daily_checkin", frequency_per_week=3),
                 ModuleRule(module_id="finger_tapping", frequency_per_week=2),
+                ModuleRule(module_id="voice_phonation", frequency_per_week=2),
             ],
             safety_exclusions=[
                 "Seated tasks strictly enforced; standing/walking tasks excluded due to fall risk."
@@ -120,6 +124,7 @@ DEFAULT_DRAFT_PROTOCOL_RULES = ProtocolRulesDocument(
             allowed_modules=[
                 ModuleRule(module_id="daily_checkin", frequency_per_week=3),
                 ModuleRule(module_id="finger_tapping", frequency_per_week=1),
+                ModuleRule(module_id="voice_phonation", frequency_per_week=2),
             ],
             safety_exclusions=[
                 "Seated tasks strictly enforced; caregiver setup recommended; no gait tasks."
@@ -132,6 +137,7 @@ DEFAULT_DRAFT_PROTOCOL_RULES = ProtocolRulesDocument(
             allowed_modules=[
                 ModuleRule(module_id="daily_checkin", frequency_per_week=3),
                 ModuleRule(module_id="finger_tapping", frequency_per_week=1),
+                ModuleRule(module_id="voice_phonation", frequency_per_week=1),
             ],
             safety_exclusions=[
                 "Low-fatigue seated tasks only; prioritize caregiver-assisted check-ins."
@@ -180,11 +186,16 @@ def parse_protocol_rules(protocol: AssessmentProtocol) -> ProtocolRulesDocument:
 
 
 def ensure_default_draft_protocol(clinical_db: Session) -> AssessmentProtocol | None:
-    """Create a sample DRAFT protocol if none exists and a doctor account exists.
+    """Create the latest sample DRAFT protocol (`v0.2-draft`) if not already present.
 
     The seeded protocol is ALWAYS left in `draft_pending_clinical_review` status.
     """
-    existing = clinical_db.scalar(select(AssessmentProtocol.id).limit(1))
+    existing = clinical_db.scalar(
+        select(AssessmentProtocol.id).where(
+            AssessmentProtocol.protocol_key == "hoehn-yahr-consumer-default",
+            AssessmentProtocol.version == "v0.2-draft",
+        )
+    )
     if existing is not None:
         return None
     first_doctor = clinical_db.scalar(
@@ -195,7 +206,7 @@ def ensure_default_draft_protocol(clinical_db: Session) -> AssessmentProtocol | 
 
     protocol = AssessmentProtocol(
         protocol_key="hoehn-yahr-consumer-default",
-        version="v0.1-draft",
+        version="v0.2-draft",
         staging_system="hoehn_and_yahr",
         clinical_review_status=ProtocolReviewStatus.DRAFT,
         rules_json=DEFAULT_DRAFT_PROTOCOL_RULES.model_dump_json(indent=2),

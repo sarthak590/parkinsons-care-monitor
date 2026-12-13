@@ -248,6 +248,59 @@ body {
   font-weight: 500;
 }
 
+.trend-grid {
+  display: grid;
+  gap: 1.25rem;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  margin-top: 0.75rem;
+}
+
+.trend-card {
+  background-color: #ffffff;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0.9rem;
+}
+
+.trend-svg-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.trend-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.trend-meta {
+  margin: 0.65rem 0 0 !important;
+  font-size: 0.88rem !important;
+}
+
+.note-item {
+  padding: 0.75rem 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.note-header {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.35rem;
+}
+
+.note-body {
+  margin: 0 !important;
+  color: var(--text) !important;
+}
+
+.sub-heading {
+  margin: 0.9rem 0 0.4rem;
+  font-size: 0.95rem;
+}
+
 h1 {
   margin: 0.75rem 0 0.5rem;
   font-size: 2rem;

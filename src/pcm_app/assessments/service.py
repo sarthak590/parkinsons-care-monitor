@@ -2,22 +2,28 @@
 
 import json
 from dataclasses import dataclass
+from datetime import datetime, timedelta
+from pathlib import Path
 
 from fastapi import HTTPException, status
 from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
 from pcm_app.assessments.tapping import TapEvent, extract_tapping_features
+from pcm_app.assessments.voice import extract_voice_features
 from pcm_app.core.models import (
     AssessmentAssignment,
     AssessmentSession,
     ConsentScope,
     DerivedMeasurement,
+    RawMediaRecord,
     User,
     UserRole,
+    utc_now,
 )
-from pcm_app.core.permissions import has_consent, is_patient_owner
-from pcm_app.core.security import write_audit_log
+from pcm_app.core.permissions import has_consent, has_patient_self_consent, is_patient_owner
+from pcm_app.core.security import _as_utc, write_audit_log
+from pcm_app.monitoring.service import recompute_patient_baselines
 
 CHECKIN_PIPELINE_VERSION = "checkin_v1.0"
 
@@ -147,6 +153,7 @@ def submit_daily_checkin(
         )
 
     clinical_db.commit()
+    recompute_patient_baselines(clinical_db, assignment.patient_ref_id)
 
     write_audit_log(
         clinical_db,
@@ -223,6 +230,7 @@ def submit_finger_tapping(
         )
 
     clinical_db.commit()
+    recompute_patient_baselines(clinical_db, assignment.patient_ref_id)
 
     write_audit_log(
         clinical_db,
@@ -238,6 +246,171 @@ def submit_finger_tapping(
         ),
     )
     return session
+
+
+def submit_voice_phonation(
+    clinical_db: Session,
+    *,
+    actor: User,
+    assignment_id: str,
+    medication_state: str,
+    wav_bytes: bytes,
+    ephemeral_media_dir: Path,
+    ttl_hours: int = 24,
+    notes: str = "",
+    device_metadata: str = "",
+) -> tuple[AssessmentSession, bool]:
+    """Extract voice metrics in memory and purge raw audio by default (biometric privacy).
+
+    Returns (session, raw_audio_retained). Raw audio is persisted to `ephemeral_media_dir`
+    with a strict TTL ONLY if the patient explicitly granted `retain_raw_audio` consent.
+    """
+    assignment, assisted_by_id = get_authorized_assignment(clinical_db, actor, assignment_id)
+    if assignment.module_id != "voice_phonation":
+        raise ValueError("Assignment module mismatch: expected voice_phonation.")
+    if not wav_bytes:
+        raise ValueError("No audio recording was received.")
+    if len(wav_bytes) > 10 * 1024 * 1024:
+        raise ValueError("Audio file exceeds the 10 MB safety limit.")
+
+    extracted = extract_voice_features(wav_bytes)
+
+    session = AssessmentSession(
+        assignment_id=assignment.id,
+        patient_ref_id=assignment.patient_ref_id,
+        module_id="voice_phonation",
+        completed_by_user_id=actor.id,
+        assisted_by_caregiver_id=assisted_by_id,
+        medication_state=_normalize_med_state(medication_state),
+        device_metadata=device_metadata[:200],
+        quality_flag=extracted.quality_flag,
+        notes=notes.strip(),
+    )
+    clinical_db.add(session)
+    clinical_db.flush()
+
+    for name, value, unit in extracted.as_measurement_rows():
+        clinical_db.add(
+            DerivedMeasurement(
+                session_id=session.id,
+                patient_ref_id=assignment.patient_ref_id,
+                module_id="voice_phonation",
+                metric_name=name,
+                metric_value=value,
+                unit=unit,
+                quality_flag=extracted.quality_flag,
+                pipeline_version=extracted.pipeline_version,
+                recorded_at=session.completed_at,
+            )
+        )
+
+    retain_allowed = has_patient_self_consent(
+        clinical_db, assignment.patient_ref_id, ConsentScope.RETAIN_RAW_AUDIO
+    )
+    if retain_allowed:
+        ephemeral_media_dir.mkdir(parents=True, exist_ok=True)
+        out_path = (ephemeral_media_dir / f"{session.id}.wav").resolve()
+        out_path.write_bytes(wav_bytes)
+        clinical_db.add(
+            RawMediaRecord(
+                session_id=session.id,
+                patient_ref_id=assignment.patient_ref_id,
+                file_path=str(out_path),
+                mime_type="audio/wav",
+                expires_at=utc_now() + timedelta(hours=ttl_hours),
+            )
+        )
+
+    clinical_db.commit()
+    recompute_patient_baselines(clinical_db, assignment.patient_ref_id)
+
+    write_audit_log(
+        clinical_db,
+        actor_user_id=actor.id,
+        actor_role=actor.role,
+        action="assessment_completed",
+        resource_type="assessment_session",
+        resource_id=assignment.patient_ref_id,
+        detail=(
+            f"Completed voice_phonation (session={session.id[:8]}, "
+            f"quality={extracted.quality_flag}, raw_audio_retained={retain_allowed}, "
+            f"med_state={session.medication_state}, assisted={assisted_by_id is not None})."
+        ),
+    )
+    return session, retain_allowed
+
+
+def purge_expired_raw_media(
+    clinical_db: Session,
+    *,
+    now: datetime | None = None,
+) -> int:
+    """Delete expired raw audio blobs from disk and stamp `purged_at` in clinical.db."""
+    cutoff = now or utc_now()
+    records = list(
+        clinical_db.scalars(
+            select(RawMediaRecord).where(RawMediaRecord.purged_at.is_(None))
+        )
+    )
+    purged_count = 0
+    for rec in records:
+        if _as_utc(rec.expires_at) <= _as_utc(cutoff):
+            path = Path(rec.file_path)
+            if path.exists():
+                path.unlink()
+            rec.purged_at = cutoff
+            purged_count += 1
+
+    if purged_count > 0:
+        clinical_db.commit()
+        write_audit_log(
+            clinical_db,
+            actor_user_id=None,
+            actor_role="system_ttl_cleaner",
+            action="raw_media_purged",
+            resource_type="raw_media_record",
+            resource_id="batch",
+            detail=f"Purged {purged_count} expired raw media file(s).",
+        )
+    return purged_count
+
+
+def purge_patient_raw_media(
+    clinical_db: Session,
+    *,
+    patient_ref_id: str,
+    actor: User,
+) -> int:
+    """Immediately delete all retained raw audio for a patient (e.g. on consent revoke)."""
+    records = list(
+        clinical_db.scalars(
+            select(RawMediaRecord).where(
+                RawMediaRecord.patient_ref_id == patient_ref_id,
+                RawMediaRecord.purged_at.is_(None),
+            )
+        )
+    )
+    now = utc_now()
+    count = 0
+    for rec in records:
+        path = Path(rec.file_path)
+        if path.exists():
+            path.unlink()
+        rec.purged_at = now
+        count += 1
+
+    if count > 0:
+        clinical_db.commit()
+        write_audit_log(
+            clinical_db,
+            actor_user_id=actor.id,
+            actor_role=actor.role,
+            action="raw_media_purged",
+            resource_type="raw_media_record",
+            resource_id=patient_ref_id,
+            detail=f"Immediately purged {count} retained raw audio file(s) after consent change.",
+        )
+    return count
 
 
 def list_patient_sessions_with_metrics(

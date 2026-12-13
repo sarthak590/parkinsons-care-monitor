@@ -122,10 +122,10 @@ def test_doctor_approval_and_stage_specific_planning(planner_env) -> None:
     assert approved.status_code == 200
     assert "Clinician Approved (Active)" in approved.text
 
-    # Stage 2 patient receives daily_checkin + finger_tapping
+    # Stage 2 patient receives daily_checkin + finger_tapping + voice_phonation
     plan_resp = client.post(f"/doctor/patients/{alex_ref}/plan")
     assert plan_resp.status_code == 200
-    assert "Scheduled 2 new stage-aware assessment assignment(s)." in plan_resp.text
+    assert "Scheduled 3 new stage-aware assessment assignment(s)." in plan_resp.text
 
     # Re-running planner is idempotent (no duplicate pending assignments)
     second_resp = client.post(f"/doctor/patients/{alex_ref}/plan")

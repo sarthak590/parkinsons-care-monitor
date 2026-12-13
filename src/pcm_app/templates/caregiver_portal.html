@@ -67,6 +67,33 @@
       </article>
 
       <article class="sub-card">
+        <h3>Progress Summary &amp; Doctor Instructions</h3>
+        {% if item.can_view_progress %}
+          {% for tv in item.trend_views %}
+            <div class="trend-svg-wrap">{{ tv.svg_markup | safe }}</div>
+            <p class="subtle">{{ tv.descriptive_delta }}</p>
+          {% endfor %}
+          {% if item.shared_notes %}
+            <h4 class="sub-heading">Shared Doctor Instructions</h4>
+            <ul class="perm-list">
+              {% for note in item.shared_notes %}
+                <li class="note-item">
+                  <span class="subtle">{{ note.created_at.strftime("%Y-%m-%d") }}:</span>
+                  {{ note.note_text }}
+                </li>
+              {% endfor %}
+            </ul>
+          {% else %}
+            <p class="subtle">No shared doctor instructions yet.</p>
+          {% endif %}
+        {% else %}
+          <p class="pill-locked">
+            Restricted &mdash; requires patient consent (<code>view_progress</code>)
+          </p>
+        {% endif %}
+      </article>
+
+      <article class="sub-card">
         <h3>Your Active Permissions</h3>
         <ul class="perm-list">
           {% for scope, label in scope_labels.items() %}
