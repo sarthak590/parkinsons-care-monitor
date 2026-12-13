@@ -301,6 +301,28 @@ body {
   font-size: 0.95rem;
 }
 
+.ai-draft-section {
+  border: 2px dashed var(--warn-border);
+  background-color: #fffdf7;
+}
+
+.ai-draft-card {
+  background-color: #ffffff;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 1rem;
+  margin-bottom: 0.75rem;
+}
+
+.pre-wrap {
+  white-space: pre-wrap;
+  font-family: inherit;
+  margin: 0.35rem 0;
+  font-size: 0.93rem;
+  line-height: 1.55;
+  color: var(--text);
+}
+
 h1 {
   margin: 0.75rem 0 0.5rem;
   font-size: 2rem;

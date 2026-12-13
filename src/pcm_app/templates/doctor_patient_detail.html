@@ -181,6 +181,67 @@
   </div>
 </section>
 
+<section class="card section-gap ai-draft-section">
+  <div class="protocol-header">
+    <div>
+      <h2>AI-Assisted Pre-Visit Drafts (Clinician Review Only)</h2>
+      <p class="lead-small">
+        Strictly separated from signed <code>clinical_notes</code> and <strong>never shown
+        directly to patients or caregivers</strong>. Active free LLM adapter:
+        <code>{{ llm_label }}</code>.
+      </p>
+    </div>
+    <form
+      method="post"
+      action="/doctor/patients/{{ profile.patient_ref_id }}/ai-summary"
+      class="inline-form"
+    >
+      <button type="submit" class="btn btn-primary">Generate AI Pre-Visit Summary</button>
+    </form>
+  </div>
+
+  {% if ai_observations %}
+    <ul class="perm-list">
+      {% for item in ai_observations %}
+        <li class="ai-draft-card">
+          <div class="note-header">
+            <span class="pill-draft">AI-Generated &mdash; Not Clinically Confirmed</span>
+            <span class="role-pill">{{ item.observation.review_status }}</span>
+            <span class="subtle">
+              {{ item.observation.llm_provider }} / {{ item.observation.model_name }}
+              &middot; {{ item.cited_ids | length }} cited measurement(s)
+              &middot; {{ item.observation.created_at.strftime("%Y-%m-%d %H:%M UTC") }}
+            </span>
+          </div>
+          <pre class="pre-wrap">{{ item.observation.content_text }}</pre>
+          {% if item.observation.review_status == "pending_review" %}
+            <div class="tap-controls" style="margin-top: 0.6rem;">
+              <form
+                method="post"
+                action="/doctor/patients/{{ profile.patient_ref_id }}/ai-observations/{{ item.observation.id }}/review"
+                class="inline-form"
+              >
+                <input type="hidden" name="decision" value="acknowledged" />
+                <button type="submit" class="btn btn-secondary btn-sm">Acknowledge Draft</button>
+              </form>
+              <form
+                method="post"
+                action="/doctor/patients/{{ profile.patient_ref_id }}/ai-observations/{{ item.observation.id }}/review"
+                class="inline-form"
+              >
+                <input type="hidden" name="decision" value="dismissed" />
+                <button type="submit" class="btn btn-danger btn-sm">Dismiss Draft</button>
+              </form>
+            </div>
+          {% endif %}
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p>No AI pre-visit drafts generated yet. Click the button above to create one for review.</p>
+  {% endif %}
+</section>
+
 <section class="portal-split section-gap">
   <div class="card">
     <h2>Clinician Notes &amp; Care Instructions</h2>

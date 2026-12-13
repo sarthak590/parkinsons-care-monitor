@@ -9,6 +9,8 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from pcm_app.agents.guidance import get_assessment_guidance
+from pcm_app.agents.llm import get_llm_provider
 from pcm_app.assessments.service import (
     MEDICATION_STATES,
     get_authorized_assignment,
@@ -63,12 +65,21 @@ def open_assessment_page(
     assignment, assisted_by_id = get_authorized_assignment(
         clinical_db, current_user, assignment_id
     )
+    provider = get_llm_provider(request.app.state.settings)
+    guidance = get_assessment_guidance(
+        clinical_db,
+        provider=provider,
+        assignment=assignment,
+        actor_user_id=current_user.id,
+        is_caregiver_assisted=assisted_by_id is not None,
+    )
     context = {
         "current_user": current_user,
         "assignment": assignment,
         "module_label": MODULE_LABELS.get(assignment.module_id, assignment.module_id),
         "medication_states": MEDICATION_STATES,
         "is_caregiver_assisted": assisted_by_id is not None,
+        "guidance": guidance,
         "return_url": _portal_return_url(current_user),
         "error_message": None,
     }

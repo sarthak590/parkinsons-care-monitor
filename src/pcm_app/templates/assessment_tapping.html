@@ -29,6 +29,17 @@
   </div>
 {% endif %}
 
+{% if guidance %}
+  <section class="card" style="margin-bottom: 1.25rem;">
+    <h2>Step-by-Step Setup Helper</h2>
+    <pre class="pre-wrap">{{ guidance.text }}</pre>
+    {% if guidance.quality_tip %}
+      <p class="pill-draft">{{ guidance.quality_tip }}</p>
+    {% endif %}
+    <p class="subtle">Helper source: <code>{{ guidance.provider }} / {{ guidance.model_name }}</code> (guidance only — not medical advice)</p>
+  </section>
+{% endif %}
+
 {% if error_message %}
   <div class="error-box" role="alert">{{ error_message }}</div>
 {% endif %}

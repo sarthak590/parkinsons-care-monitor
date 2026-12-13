@@ -30,6 +30,7 @@ def assessment_env(tmp_path: Path):
         pii_database_url=f"sqlite:///{tmp_path / 'patient_pii.db'}",
         clinical_database_url=f"sqlite:///{tmp_path / 'clinical.db'}",
         seed_demo_data=True,
+        llm_provider="mock",
     )
     app = create_app(settings)
     with TestClient(app) as client:

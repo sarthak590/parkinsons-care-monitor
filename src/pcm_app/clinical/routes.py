@@ -9,6 +9,13 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
+from pcm_app.agents.guardrails import PolicyViolationError
+from pcm_app.agents.llm import LLMUnavailableError, get_llm_provider
+from pcm_app.agents.reporting import (
+    generate_doctor_previsit_summary,
+    list_patient_ai_observations,
+    review_ai_observation,
+)
 from pcm_app.assessments.service import list_patient_sessions_with_metrics
 from pcm_app.clinical.planner import (
     MODULE_LABELS,
@@ -154,6 +161,7 @@ def _build_patient_detail_context(
     clinical_db: Session,
     pii_db: Session,
     *,
+    llm_label: str = "mock",
     error_message: str | None = None,
     success_message: str | None = None,
 ) -> dict:
@@ -165,6 +173,7 @@ def _build_patient_detail_context(
     recent_sessions = list_patient_sessions_with_metrics(clinical_db, patient_ref_id)
     trend_views = build_patient_trend_views(clinical_db, patient_ref_id)
     clinical_notes = list_clinical_notes(clinical_db, patient_ref_id, shared_only=False)
+    ai_observations = list_patient_ai_observations(clinical_db, patient_ref_id)
     active_protocol = get_active_approved_protocol(clinical_db)
     audit_logs = list(
         clinical_db.scalars(
@@ -184,6 +193,8 @@ def _build_patient_detail_context(
         "recent_sessions": recent_sessions,
         "trend_views": trend_views,
         "clinical_notes": clinical_notes,
+        "ai_observations": ai_observations,
+        "llm_label": llm_label,
         "active_protocol": active_protocol,
         "module_labels": MODULE_LABELS,
         "stages": HOEHN_AND_YAHR_STAGES,
@@ -345,7 +356,15 @@ def doctor_patient_detail(
     if current_user is None:
         return RedirectResponse(url="/login", status_code=status.HTTP_303_SEE_OTHER)
     require_doctor_for_patient(clinical_db, current_user, patient_ref_id)
-    context = _build_patient_detail_context(current_user, patient_ref_id, clinical_db, pii_db)
+    settings = request.app.state.settings
+    llm_label = (
+        f"ollama / {settings.ollama_model}"
+        if settings.llm_provider == "ollama"
+        else "mock (offline)"
+    )
+    context = _build_patient_detail_context(
+        current_user, patient_ref_id, clinical_db, pii_db, llm_label=llm_label
+    )
     return templates.TemplateResponse(
         request=request, name="doctor_patient_detail.html", context=context
     )
@@ -444,6 +463,91 @@ def doctor_add_clinical_note(
             patient_ref_id=patient_ref_id,
             note_text=note_text,
             share_with_patient=share_with_patient.lower() == "true",
+        )
+    except ValueError as exc:
+        context = _build_patient_detail_context(
+            doctor, patient_ref_id, clinical_db, pii_db, error_message=str(exc)
+        )
+        return templates.TemplateResponse(
+            request=request,
+            name="doctor_patient_detail.html",
+            status_code=status.HTTP_400_BAD_REQUEST,
+            context=context,
+        )
+
+    return RedirectResponse(
+        url=f"/doctor/patients/{patient_ref_id}",
+        status_code=status.HTTP_303_SEE_OTHER,
+    )
+
+
+@router.post("/doctor/patients/{patient_ref_id}/ai-summary", response_class=HTMLResponse)
+def doctor_generate_ai_summary(
+    request: Request,
+    patient_ref_id: str,
+    current_user: OptionalUser,
+    clinical_db: ClinicalDB,
+    pii_db: PiiDB,
+) -> HTMLResponse:
+    doctor = require_role(current_user, {UserRole.DOCTOR})
+    settings = request.app.state.settings
+    provider = get_llm_provider(settings)
+    llm_label = f"{provider.provider_name} / {provider.model_name}"
+
+    pii = pii_db.get(PatientPII, patient_ref_id)
+    redaction_terms = [pii.full_name] if pii and pii.full_name else []
+
+    try:
+        generate_doctor_previsit_summary(
+            clinical_db,
+            doctor=doctor,
+            patient_ref_id=patient_ref_id,
+            provider=provider,
+            redaction_terms=redaction_terms,
+        )
+    except (LLMUnavailableError, PolicyViolationError, ValueError) as exc:
+        context = _build_patient_detail_context(
+            doctor,
+            patient_ref_id,
+            clinical_db,
+            pii_db,
+            llm_label=llm_label,
+            error_message=str(exc),
+        )
+        return templates.TemplateResponse(
+            request=request,
+            name="doctor_patient_detail.html",
+            status_code=status.HTTP_400_BAD_REQUEST,
+            context=context,
+        )
+
+    return RedirectResponse(
+        url=f"/doctor/patients/{patient_ref_id}",
+        status_code=status.HTTP_303_SEE_OTHER,
+    )
+
+
+@router.post(
+    "/doctor/patients/{patient_ref_id}/ai-observations/{observation_id}/review",
+    response_class=HTMLResponse,
+)
+def doctor_review_ai_observation(
+    request: Request,
+    patient_ref_id: str,
+    observation_id: str,
+    current_user: OptionalUser,
+    clinical_db: ClinicalDB,
+    pii_db: PiiDB,
+    decision: Annotated[str, Form()],
+) -> HTMLResponse:
+    doctor = require_role(current_user, {UserRole.DOCTOR})
+    try:
+        review_ai_observation(
+            clinical_db,
+            doctor=doctor,
+            patient_ref_id=patient_ref_id,
+            observation_id=observation_id,
+            decision=decision,
         )
     except ValueError as exc:
         context = _build_patient_detail_context(

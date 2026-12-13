@@ -354,3 +354,41 @@ class RawMediaRecord(ClinicalBase):
     )
     purged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class ObservationReviewStatus(StrEnum):
+    PENDING_REVIEW = "pending_review"
+    ACKNOWLEDGED = "acknowledged"
+    DISMISSED = "dismissed"
+
+
+class AIObservation(ClinicalBase):
+    """AI-generated draft summaries and observations (strictly separate from ClinicalNote).
+
+    Unreviewed drafts must NEVER be surfaced directly to patients/caregivers as clinical findings.
+    """
+
+    __tablename__ = "ai_observations"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    patient_ref_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("patient_profiles.patient_ref_id"), index=True, nullable=False
+    )
+    agent_name: Mapped[str] = mapped_column(String(60), index=True, nullable=False)
+    observation_type: Mapped[str] = mapped_column(String(50), nullable=False)
+    source_type: Mapped[str] = mapped_column(String(30), default="ai_generated", nullable=False)
+    content_text: Mapped[str] = mapped_column(Text, nullable=False)
+    cited_measurement_ids_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+    llm_provider: Mapped[str] = mapped_column(String(30), nullable=False)
+    model_name: Mapped[str] = mapped_column(String(80), nullable=False)
+    prompt_version: Mapped[str] = mapped_column(String(40), nullable=False)
+    review_status: Mapped[str] = mapped_column(
+        String(30), default=ObservationReviewStatus.PENDING_REVIEW, index=True, nullable=False
+    )
+    reviewed_by_doctor_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id"), nullable=True
+    )
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, index=True
+    )

@@ -30,6 +30,7 @@ def voice_env(tmp_path: Path):
         ephemeral_media_dir=media_dir,
         raw_media_default_ttl_hours=24,
         seed_demo_data=True,
+        llm_provider="mock",
     )
     app = create_app(settings)
     with TestClient(app) as client:
