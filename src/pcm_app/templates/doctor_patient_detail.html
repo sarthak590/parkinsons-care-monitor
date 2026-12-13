@@ -206,6 +206,18 @@
       >
         <button type="submit" class="btn btn-secondary">Generate Care Coordination Digest</button>
       </form>
+      <form
+        method="post"
+        action="/doctor/patients/{{ profile.patient_ref_id }}/monitoring-check"
+        class="inline-form tap-controls"
+      >
+        <select name="sensitivity_pct" aria-label="Descriptive sensitivity threshold" style="min-height: 44px; border-radius: 10px; border: 2px solid var(--border); padding: 0 0.6rem;">
+          <option value="15">&plusmn;15% shift</option>
+          <option value="20" selected>&plusmn;20% shift</option>
+          <option value="30">&plusmn;30% shift</option>
+        </select>
+        <button type="submit" class="btn btn-secondary">Run Shift Check</button>
+      </form>
     </div>
   </div>
 
@@ -215,6 +227,7 @@
         <li class="ai-draft-card">
           <div class="note-header">
             <span class="pill-draft">AI-Generated &mdash; Not Clinically Confirmed</span>
+            <span class="role-pill">{{ item.observation.agent_name }}</span>
             <span class="role-pill">{{ item.observation.review_status }}</span>
             <span class="subtle">
               {{ item.observation.llm_provider }} / {{ item.observation.model_name }}

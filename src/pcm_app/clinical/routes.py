@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from pcm_app.agents.guardrails import PolicyViolationError
 from pcm_app.agents.llm import LLMUnavailableError, get_llm_provider
+from pcm_app.agents.monitoring import run_personal_baseline_monitoring_check
 from pcm_app.agents.reporting import (
     generate_doctor_previsit_summary,
     list_patient_ai_observations,
@@ -518,6 +519,54 @@ def doctor_generate_ai_summary(
             doctor=doctor,
             patient_ref_id=patient_ref_id,
             provider=provider,
+            redaction_terms=redaction_terms,
+        )
+    except (LLMUnavailableError, PolicyViolationError, ValueError) as exc:
+        context = _build_patient_detail_context(
+            doctor,
+            patient_ref_id,
+            clinical_db,
+            pii_db,
+            llm_label=llm_label,
+            error_message=str(exc),
+        )
+        return templates.TemplateResponse(
+            request=request,
+            name="doctor_patient_detail.html",
+            status_code=status.HTTP_400_BAD_REQUEST,
+            context=context,
+        )
+
+    return RedirectResponse(
+        url=f"/doctor/patients/{patient_ref_id}",
+        status_code=status.HTTP_303_SEE_OTHER,
+    )
+
+
+@router.post("/doctor/patients/{patient_ref_id}/monitoring-check", response_class=HTMLResponse)
+def doctor_run_monitoring_check(
+    request: Request,
+    patient_ref_id: str,
+    current_user: OptionalUser,
+    clinical_db: ClinicalDB,
+    pii_db: PiiDB,
+    sensitivity_pct: Annotated[float, Form()] = 20.0,
+) -> HTMLResponse:
+    doctor = require_role(current_user, {UserRole.DOCTOR})
+    settings = request.app.state.settings
+    provider = get_llm_provider(settings)
+    llm_label = f"{provider.provider_name} / {provider.model_name}"
+
+    pii = pii_db.get(PatientPII, patient_ref_id)
+    redaction_terms = [pii.full_name] if pii and pii.full_name else []
+
+    try:
+        run_personal_baseline_monitoring_check(
+            clinical_db,
+            doctor=doctor,
+            patient_ref_id=patient_ref_id,
+            provider=provider,
+            sensitivity_pct=sensitivity_pct,
             redaction_terms=redaction_terms,
         )
     except (LLMUnavailableError, PolicyViolationError, ValueError) as exc:
